@@ -6,11 +6,11 @@ A short framing of the problem, who it is for, and why the product exists.
 
 ## The idea
 
-Radiologists and oncology teams need **early, precise** reads on imaging studies — especially MRI for brain tumours — but volume is high, subtle lesions are easy to miss, and pixel-level delineation for treatment planning is slow and operator-dependent.
+Radiologists and oncology teams need **early, precise** reads on imaging studies, especially MRI for brain tumours, but volume is high, subtle lesions are easy to miss, and pixel-level delineation for treatment planning is slow and operator-dependent.
 
 Neuro is a medical image analysis platform that uses deep learning to **detect and segment** pathologies (starting with brain tumours on multi-modal MRI), then expose those results through a clean API so tools and, later, a frontend can fit into real clinical and research workflows.
 
-Tagline: **Precision that heals — faded green, focused care.**
+Tagline: **Precision that heals, faded green, focused care.**
 
 ---
 
@@ -47,9 +47,9 @@ Generic computer-vision demos rarely survive contact with clinical data: anisotr
 
 ## Value proposition
 
-1. **Clinical-shaped CV** — segmentation and classification tuned for medical metrics and volumetric MRI, not ImageNet defaults
-2. **Research → production path** — train and evaluate with MONAI/PyTorch; serve with FastAPI; frontend later
-3. **Honest scope** — start where the data and literature are strongest (e.g. BraTS-style brain MRI), then extend modality by modality
+1. **Clinical-shaped CV** → segmentation and classification tuned for medical metrics and volumetric MRI, not ImageNet defaults
+2. **Research → production path** train and evaluate with MONAI/PyTorch; serve with FastAPI; frontend later
+3. **Honest scope** → start where the data and literature are strongest (e.g. BraTS-style brain MRI), then extend modality by modality
 
 ---
 
@@ -81,5 +81,5 @@ Frontend for human review and workflow (upcoming)
 ## Related
 
 - [Blog: Teaching the computer to see (so far)](blog/teaching-the-computer-to-see.md)
-- [Technical Architecture](architecture.md) — models, imaging pipeline, serving
-- [README](../README.md) — overview and quick start
+- [Technical Architecture](architecture.md) → models, imaging pipeline, serving
+- [README](../README.md) → overview and quick start

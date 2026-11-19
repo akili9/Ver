@@ -144,6 +144,9 @@ class SegmentationService:
         }
         result: dict[str, Any] = {
             "source": source,
+            "dataset": "BraTS 2020",
+            "organism": "Human (expected)",
+            "organism_basis": "BraTS-compatible file contract; not inferred from image pixels",
             "image_size": list(pred.shape),
             "class_pixel_counts": class_counts,
             "image_png_base64": png_b64(rgb),

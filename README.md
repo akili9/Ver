@@ -20,21 +20,21 @@ Brain MRI is packed with information, but **finding and outlining a tumor by han
 
 ```mermaid
 flowchart LR
-  subgraph today [Today without AI assist]
+  subgraph today ["Today without AI assist"]
     Scan[MRI arrives] --> Human[Expert looks through dozens of cuts]
     Human --> Draw[Hand-draw where the tumor is]
     Draw --> Wait[Planning waits on that outline]
   end
 
-  subgraph pain [What goes wrong]
+  subgraph pain ["What goes wrong"]
     Miss[Subtle spots get missed]
     Vary[Two readers draw different borders]
     Slow[Overnight / high volume piles up]
   end
 
-  Wait --> Miss
-  Wait --> Vary
-  Wait --> Slow
+  Wait -.-> Miss
+  Wait -.-> Vary
+  Wait -.-> Slow
 ```
 
 | Pain | In plain language |
@@ -73,11 +73,11 @@ I teach a **2D U-Net** (MONAI + PyTorch) to map each MRI cut → a colored map o
 
 ```mermaid
 flowchart LR
-  H5[HDF5 brain cuts] --> Prep[Normalize + resize]
-  Prep --> UNet[2D U-Net]
-  UNet --> Loss[Compare to expert mask]
-  Loss --> Weights[checkpoints/best.pt]
-  Weights --> API[FastAPI + UI]
+  H5["HDF5 brain cuts"] --> Prep["Normalize + resize"]
+  Prep --> UNet["2D U-Net"]
+  UNet --> Loss["Compare to expert mask"]
+  Loss --> Weights["checkpoints/best.pt"]
+  Weights --> API["FastAPI + UI"]
 ```
 
 | Step | What I did |

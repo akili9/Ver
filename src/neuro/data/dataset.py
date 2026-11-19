@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Any
 
 import h5py
@@ -13,6 +14,54 @@ from torch.utils.data import Dataset
 
 # Official BraTS labels contiguous class indices for CrossEntropy
 BRATS_LABEL_MAP = {0: 0, 1: 1, 2: 2, 4: 3}
+SUPPORTED_HDF5_SUFFIXES = {".h5", ".hdf5"}
+BRATS_SLICE_NAME = re.compile(r"^volume_[^/]+_slice_[^/]+$", re.IGNORECASE)
+
+
+def is_brats_slice_filename(filename: str) -> bool:
+    """Return whether a name follows the BraTS per-slice naming contract."""
+    return bool(BRATS_SLICE_NAME.fullmatch(Path(filename).stem))
+
+
+def validate_brats_h5(path: Path, *, filename: str | None = None) -> None:
+    """Validate the minimum human BraTS contract before model inference.
+
+    A brain image by itself cannot reliably identify the species. Neuro therefore
+    uses the dataset contract (BraTS provenance + expected HDF5 structure) and
+    rejects an explicit non-human organism tag when one is present.
+    """
+    if path.suffix.lower() not in SUPPORTED_HDF5_SUFFIXES:
+        raise ValueError("Expected a .h5 or .hdf5 file")
+    source_name = filename or path.name
+    if not is_brats_slice_filename(source_name):
+        raise ValueError(
+            "Expected a BraTS slice filename like volume_1_slice_10.h5; "
+            "the model is trained for human BraTS MRI slices only"
+        )
+
+    with h5py.File(path, "r") as handle:
+        organism_values = set()
+        for key, value in handle.attrs.items():
+            if key.lower() not in {"organism", "species", "subject_species"}:
+                continue
+            if isinstance(value, bytes):
+                value = value.decode("utf-8", errors="replace")
+            organism_values.add(str(value).strip().lower())
+        if organism_values and not any(
+            value in {"human", "homo sapiens", "homo_sapiens"}
+            for value in organism_values
+        ):
+            raise ValueError(
+                "This file is tagged as a non-human organism; "
+                "the model only supports human BraTS MRI slices"
+            )
+
+        keys = set(handle.keys())
+        if not ({"image", "mask"} <= keys or {"images", "masks"} <= keys):
+            raise ValueError(
+                "This is not a supported BraTS HDF5 slice: expected image/images "
+                "and mask/masks datasets"
+            )
 
 
 def remap_brats_labels(mask: np.ndarray) -> np.ndarray:

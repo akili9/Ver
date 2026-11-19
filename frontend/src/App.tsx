@@ -9,6 +9,9 @@ type Health = {
 
 type PredictResponse = {
   source: string
+  dataset: string
+  organism: string
+  organism_basis: string
   image_size: number[]
   class_pixel_counts: Record<string, number>
   has_ground_truth: boolean
@@ -79,6 +82,19 @@ const DEMO_CASES: DemoCase[] = [
 ]
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '/api'
+const ACCEPTED_EXTENSIONS = ['.h5', '.hdf5'] as const
+
+async function apiErrorMessage(response: Response): Promise<string> {
+  const body = await response.text()
+  if (!body) return `The scan could not be checked (HTTP ${response.status}).`
+  try {
+    const parsed = JSON.parse(body) as { detail?: unknown }
+    if (typeof parsed.detail === 'string') return parsed.detail
+  } catch {
+    // Proxies may return plain text instead of FastAPI's JSON error shape.
+  }
+  return body
+}
 
 /** Ignore tiny speckles — need a real blob of “suspicious” tissue. */
 const TUMOR_PIXEL_THRESHOLD = 80
@@ -186,8 +202,8 @@ export default function App() {
       return
     }
     const lower = next.name.toLowerCase()
-    if (!lower.endsWith('.h5') && !lower.endsWith('.hdf5')) {
-      setError('Please pick a brain-scan file ending in .h5')
+    if (!ACCEPTED_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
+      setError('Unsupported file extension. Choose a BraTS HDF5 slice ending in .h5 or .hdf5. Other formats need conversion first because this model reads HDF5 image and mask datasets.')
       setFile(null)
       return
     }
@@ -207,8 +223,7 @@ export default function App() {
         body,
       })
       if (!res.ok) {
-        const detail = await res.text()
-        throw new Error(detail || `Something went wrong (${res.status})`)
+        throw new Error(await apiErrorMessage(res))
       }
       const data = (await res.json()) as PredictResponse
       setResult(data)
@@ -285,13 +300,13 @@ export default function App() {
         >
           <input
             type="file"
-            accept=".h5,.hdf5,application/x-hdf5,application/octet-stream"
+            accept=".h5,.hdf5,application/x-hdf5"
             onChange={(e) => onFiles(e.target.files)}
             aria-label="Upload a brain scan file"
           />
           <div className="upload-copy">
             <strong>Drop a brain scan here</strong>
-            <span>or click to choose a .h5 file from your computer</span>
+            <span>Human BraTS MRI only · .h5 or .hdf5</span>
           </div>
         </div>
 
@@ -357,6 +372,11 @@ export default function App() {
               </p>
               <h2 className="verdict-title">{verdict.headline}</h2>
               <p className="verdict-detail">{verdict.detail}</p>
+              {result ? (
+                <p className="provenance">
+                  Expected organism: {result.organism} · {result.dataset}. {result.organism_basis}.
+                </p>
+              ) : null}
             </div>
 
             {demoCase ? (

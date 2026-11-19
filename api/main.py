@@ -13,6 +13,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from neuro.config import project_root
+from neuro.data.dataset import (
+    SUPPORTED_HDF5_SUFFIXES,
+    is_brats_slice_filename,
+    validate_brats_h5,
+)
 from neuro.inference import SegmentationService
 
 ROOT = project_root()
@@ -66,6 +71,9 @@ class ModelResponse(BaseModel):
 
 class PredictResponse(BaseModel):
     source: str
+    dataset: str
+    organism: str
+    organism_basis: str
     image_size: list[int]
     class_pixel_counts: dict[str, int]
     has_ground_truth: bool
@@ -109,10 +117,22 @@ async def predict(
     if not file.filename:
         raise HTTPException(status_code=400, detail="Missing filename")
     suffix = Path(file.filename).suffix.lower()
-    if suffix not in {".h5", ".hdf5"}:
+    if suffix not in SUPPORTED_HDF5_SUFFIXES:
         raise HTTPException(
             status_code=400,
-            detail="Upload a .h5 / .hdf5 BraTS slice file",
+            detail=(
+                f"Unsupported file extension '{suffix or '(none)'}'. Upload a .h5 or .hdf5 "
+                "BraTS slice; other formats must be converted because this model reads "
+                "HDF5 image and mask datasets."
+            ),
+        )
+    if not is_brats_slice_filename(file.filename):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Expected a BraTS slice filename like volume_1_slice_10.h5; "
+                "the model is trained for human BraTS MRI slices only"
+            ),
         )
 
     try:
@@ -128,9 +148,13 @@ async def predict(
         tmp.write(raw)
         tmp.flush()
         try:
+            validate_brats_h5(Path(tmp.name), filename=file.filename)
             result = service.predict_h5(Path(tmp.name))
         except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=400, detail=f"Inference failed: {exc}") from exc
+            raise HTTPException(
+                status_code=400,
+                detail=f"This file could not be read as a valid BraTS HDF5 slice: {exc}",
+            ) from exc
 
     result["source"] = file.filename
     return PredictResponse(**result)
@@ -150,6 +174,7 @@ def predict_path(
             raise HTTPException(status_code=404, detail=f"File not found: {path}")
     try:
         service.load()
+        validate_brats_h5(p)
         result = service.predict_h5(p)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
