@@ -1,6 +1,6 @@
 # Neuro
 
-**Precision that heals faded green, focused care.**
+**Segment brain tumors on MRI with deep learning.**
 
 [![Python 3.10–3.12](https://img.shields.io/badge/python-3.10%E2%80%933.12-A8D5BA)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.x-7FB69A)](https://pytorch.org/)

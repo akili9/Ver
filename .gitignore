@@ -39,3 +39,5 @@ kaggle.json
 .idea/
 .vscode/
 *.swp
+adaption_brats_export.jsonl
+PRICY.md

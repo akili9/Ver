@@ -41,9 +41,9 @@ const DEMO_CASES: DemoCase[] = [
     id: 'clear',
     title: 'Clear reference',
     source: 'volume_1_slice_10.h5',
-    summary: 'No tumor pixels are marked in this slice’s reference label. Demo verdict: clear for this cut, so you can go grab some KFC. It still says nothing about the rest of a scan.',
+    summary: 'No tumor pixels are marked in this slice\u2019s reference label. Demo verdict: clear for this cut.',
     where: 'Nowhere on this slice: the reference label contains no marked tumor pixels. A clear single cut does not mean the full scan is clear.',
-    nerdy: '240 × 240 pixels · 4 MRI channels (T1, T1ce, T2, FLAIR) · 0 / 57,600 tumor-labeled pixels.',
+    nerdy: '240 \u00d7 240 pixels \u00b7 4 MRI channels (T1, T1ce, T2, FLAIR) \u00b7 0 / 57,600 tumor-labeled pixels.',
     has_tumor: false,
     images: {
       scan: '/demos/clear/scan.png',
@@ -56,8 +56,8 @@ const DEMO_CASES: DemoCase[] = [
     title: 'Tumor example A',
     source: 'volume_1_slice_68.h5',
     summary: 'The expert reference label marks tumor tissue on this slice.',
-    where: 'On the displayed slice, the labeled region sits around the center and extends toward the right side of the image. Image-orientation metadata is not included, so this view cannot reliably identify anatomical left or right.',
-    nerdy: '240 × 240 pixels · 5,040 labeled pixels (8.8%) · label centroid at x=52%, y=39% of the displayed image · 3 non-background label classes.',
+    where: 'On the displayed slice, the labeled region sits around the center and extends toward the right side of the image.',
+    nerdy: '240 \u00d7 240 pixels \u00b7 5,040 labeled pixels (8.8%) \u00b7 label centroid at x=52%, y=39% of the displayed image \u00b7 3 non-background label classes.',
     has_tumor: true,
     images: {
       scan: '/demos/tumor-a/scan.png',
@@ -70,8 +70,8 @@ const DEMO_CASES: DemoCase[] = [
     title: 'Tumor example B',
     source: 'volume_40_slice_56.h5',
     summary: 'The expert reference label marks tumor tissue on this slice.',
-    where: 'On the displayed slice, the labeled region is left of center and extends across the middle. Image-orientation metadata is not included, so this view cannot reliably identify anatomical left or right.',
-    nerdy: '240 × 240 pixels · 4,881 labeled pixels (8.5%) · label centroid at x=29%, y=53% of the displayed image · 3 non-background label classes.',
+    where: 'On the displayed slice, the labeled region is left of center and extends across the middle.',
+    nerdy: '240 \u00d7 240 pixels \u00b7 4,881 labeled pixels (8.5%) \u00b7 label centroid at x=29%, y=53% of the displayed image \u00b7 3 non-background label classes.',
     has_tumor: true,
     images: {
       scan: '/demos/tumor-b/scan.png',
@@ -119,16 +119,16 @@ function verdictFromCounts(counts: Record<string, number>): {
   if (tumorPx >= TUMOR_PIXEL_THRESHOLD) {
     return {
       found: true,
-      headline: 'Heads up — this scan looks suspicious.',
+      headline: 'Heads up, this scan looks suspicious.',
       detail:
-        'Our AI thinks there may be a tumor here. In a real clinic this would mean: get checked urgently — don’t wait it out.',
+        'Our AI thinks there may be a tumor here. In a real clinic this would mean: get checked urgently, don\u2019t wait it out.',
     }
   }
   return {
     found: false,
-    headline: 'Looking clear — no tumor spotted.',
+    headline: 'Looking clear, no tumor spotted.',
     detail:
-      'Nothing worrying showed up on this one. Demo verdict: you’re free to go grab some KFC. (Still a demo, not a doctor.)',
+      'Nothing worrying showed up on this one. Demo verdict: you\u2019re free to go. (Still a demo, not a doctor.)',
   }
 }
 
@@ -168,7 +168,6 @@ export default function App() {
           setHealth(null)
           setApiStatus('offline')
         }
-        // Keep waking free-tier / redeploys until healthy
         await sleep(Math.min(4_000 + attempt * 2_000, 15_000))
       }
     })()
@@ -203,7 +202,7 @@ export default function App() {
     }
     const lower = next.name.toLowerCase()
     if (!ACCEPTED_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
-      setError('Unsupported file extension. Choose a BraTS HDF5 slice ending in .h5 or .hdf5. Other formats need conversion first because this model reads HDF5 image and mask datasets.')
+      setError('Unsupported file extension. Choose a BraTS HDF5 slice ending in .h5 or .hdf5.')
       setFile(null)
       return
     }
@@ -232,7 +231,7 @@ export default function App() {
       setError(
         err instanceof Error
           ? err.message
-          : 'Could not check this scan — is the helper service running?',
+          : 'Could not check this scan, is the helper service running?',
       )
     } finally {
       setBusy(false)
@@ -245,16 +244,28 @@ export default function App() {
     onFiles(e.dataTransfer.files)
   }
 
+  const statusText = useMemo(() => {
+    if (apiStatus === 'checking') return 'Waking API\u2026 free tier can take a minute'
+    if (!health) return 'API still waking\u2026 retrying automatically'
+    return health.model_loaded
+      ? 'Ready to check scans'
+      : 'Service is up, but the AI brain isn\u2019t loaded yet'
+  }, [apiStatus, health])
+
   return (
     <div className="shell">
+      {/* ---------- Hero ---------- */}
       <header className="hero">
-        <h1 className="brand">Neuro</h1>
+        <h1 className="brand">
+          Neuro <span className="mark">AI</span>
+        </h1>
         <p className="tagline">
-          Drop in a brain scan. We’ll check it for a possible tumor — and give
-          you a plain-English answer.
+          Drop in a brain MRI scan. We\u2019ll check it for a possible tumor and
+          give you a plain-English answer.
         </p>
       </header>
 
+      {/* ---------- Status ---------- */}
       <div className="status-row">
         <span className="pill">
           <span
@@ -266,13 +277,7 @@ export default function App() {
                   : 'bad'
             }`}
           />
-          {apiStatus === 'checking'
-            ? 'Waking API… free tier can take a minute'
-            : health
-              ? health.model_loaded
-                ? 'Ready to check scans'
-                : 'Service is up, but the AI brain isn’t loaded yet'
-              : 'API still waking — retrying automatically'}
+          {statusText}
         </span>
         {apiStatus !== 'ready' && (
           <button
@@ -289,6 +294,7 @@ export default function App() {
       </div>
 
       <section className="workspace">
+        {/* ---------- Upload ---------- */}
         <div
           className={`upload-zone${drag ? ' drag' : ''}`}
           onDragOver={(e) => {
@@ -306,18 +312,19 @@ export default function App() {
           />
           <div className="upload-copy">
             <strong>Drop a brain scan here</strong>
-            <span>Human BraTS MRI only · .h5 or .hdf5</span>
+            <span>Human BraTS MRI only \u00b7 .h5 or .hdf5</span>
           </div>
         </div>
 
+        {/* ---------- Actions ---------- */}
         <div className="actions">
           <button
             type="button"
-            className="btn primary-pulse"
+            className="btn primary primary-pulse"
             disabled={!file || busy || !health?.model_loaded}
             onClick={() => void runPredict()}
           >
-            {busy ? 'Checking the scan…' : 'Check for a tumor'}
+            {busy ? 'Checking the scan\u2026' : 'Check for a tumor'}
           </button>
           <button
             type="button"
@@ -332,19 +339,26 @@ export default function App() {
           >
             Start over
           </button>
-          {file ? <span className="file-name">Selected: {file.name}</span> : null}
+          {file ? (
+            <span className="file-name">Selected: {file.name}</span>
+          ) : null}
         </div>
 
+        {/* ---------- Demo picker ---------- */}
         <section className="demo-picker" aria-labelledby="demo-heading">
-          <div>
-            <h2 id="demo-heading" className="panel-title">Or explore a sample case</h2>
-            <p className="demo-caption">Three paired BraTS examples, ready without an API connection.</p>
+          <div className="demo-header">
+            <div>
+              <h2 id="demo-heading" className="panel-title">Or explore a sample case</h2>
+              <p className="demo-caption">
+                Three paired BraTS examples, ready without an API connection.
+              </p>
+            </div>
           </div>
           <div className="demo-buttons">
             {DEMO_CASES.map((sample) => (
               <button
                 type="button"
-                className={`btn ghost demo-button${demoCase?.id === sample.id ? ' selected' : ''}`}
+                className={`demo-button${demoCase?.id === sample.id ? ' selected' : ''}`}
                 key={sample.id}
                 onClick={() => {
                   setDemoCase(sample)
@@ -361,6 +375,7 @@ export default function App() {
 
         {error ? <p className="error">{error}</p> : null}
 
+        {/* ---------- Results ---------- */}
         {(result || demoCase) && verdict ? (
           <div className="results">
             <div
@@ -368,13 +383,18 @@ export default function App() {
               role="status"
             >
               <p className="verdict-kicker">
-                {demoCase ? 'Dataset reference label' : verdict.found ? 'Needs attention' : 'All clear'}
+                {demoCase
+                  ? 'Dataset reference label'
+                  : verdict.found
+                    ? 'Needs attention'
+                    : 'All clear'}
               </p>
               <h2 className="verdict-title">{verdict.headline}</h2>
               <p className="verdict-detail">{verdict.detail}</p>
               {result ? (
                 <p className="provenance">
-                  Expected organism: {result.organism} · {result.dataset}. {result.organism_basis}.
+                  Expected organism: {result.organism} \u00b7 {result.dataset}.
+                  {result.organism_basis}.
                 </p>
               ) : null}
             </div>
@@ -392,7 +412,7 @@ export default function App() {
               </div>
             ) : null}
 
-            <h3 className="panel-title">What you’re looking at</h3>
+            <h2 className="panel-title">What you\u2019re looking at</h2>
             <div className="gallery">
               <figure className="frame">
                 <figcaption>The brain scan</figcaption>
@@ -402,7 +422,9 @@ export default function App() {
                 />
               </figure>
               <figure className="frame">
-                <figcaption>{demoCase ? 'Expert reference label' : 'Where it looks odd'}</figcaption>
+                <figcaption>
+                  {demoCase ? 'Expert reference label' : 'Where it looks odd'}
+                </figcaption>
                 <img
                   src={demoCase ? demoCase.images.label : b64Src(result!.mask_png_base64)}
                   alt={demoCase ? 'Expert dataset reference label' : 'Areas the AI thinks may be abnormal'}
@@ -419,8 +441,8 @@ export default function App() {
 
             <p className="note">
               {demoCase
-                ? `BraTS 2020 sample (${demoCase.source}). Colored areas show the expert dataset label, not a model prediction. Demo only — not medical advice.`
-                : 'Fun demo only — not real medical advice. A clinician would still read the full study. Colored patches = “hey, look here,” not a prescription.'}
+                ? `BraTS 2020 sample (${demoCase.source}). Colored areas show the expert dataset label, not a model prediction. Demo only \u2014 not medical advice.`
+                : 'Demo only \u2014 not real medical advice. A clinician would still read the full study. Colored patches = \u201chey, look here,\u201d not a prescription.'}
             </p>
           </div>
         ) : null}
