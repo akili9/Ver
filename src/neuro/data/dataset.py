@@ -191,14 +191,16 @@ def _normalize_per_channel(image: np.ndarray) -> np.ndarray:
 
 
 def _resize_hw(
-    image: np.ndarray, mask: np.ndarray, size: int
-) -> tuple[np.ndarray, np.ndarray]:
+    image: np.ndarray, mask: np.ndarray | None, size: int
+) -> tuple[np.ndarray, np.ndarray | None]:
     """Nearest resize to (size, size) without adding heavy deps beyond torch."""
     img_t = torch.from_numpy(image).unsqueeze(0)  # 1,C,H,W
-    msk_t = torch.from_numpy(mask).unsqueeze(0).unsqueeze(0).float()  # 1,1,H,W
     img_t = torch.nn.functional.interpolate(
         img_t, size=(size, size), mode="bilinear", align_corners=False
     )
+    if mask is None:
+        return img_t.squeeze(0).numpy(), None
+    msk_t = torch.from_numpy(mask).unsqueeze(0).unsqueeze(0).float()  # 1,1,H,W
     msk_t = torch.nn.functional.interpolate(msk_t, size=(size, size), mode="nearest")
     return img_t.squeeze(0).numpy(), msk_t.squeeze(0).squeeze(0).long().numpy()
 

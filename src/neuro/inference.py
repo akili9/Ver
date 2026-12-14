@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pydicom
 import torch
 from PIL import Image
 
@@ -117,6 +118,51 @@ class SegmentationService:
         tensor = torch.from_numpy(image.copy()).float()
         return tensor, mask, rgb
 
+    def preprocess_dicom(
+        self, path: Path
+    ) -> tuple[torch.Tensor, np.ndarray, dict[str, str]]:
+        """Read one research DICOM image and adapt it to the four-channel model.
+
+        A single DICOM file usually represents one sequence, while this model was
+        trained on four registered BraTS sequences. Missing channels are padded so
+        the upload can be demonstrated safely, but the result is not equivalent to
+        a full multi-sequence clinical study.
+        """
+        dataset = pydicom.dcmread(path, force=False)
+        if not hasattr(dataset, "PixelData"):
+            raise ValueError("DICOM image has no pixel data")
+        pixels = np.asarray(dataset.pixel_array)
+        if pixels.ndim == 3:
+            pixels = pixels[pixels.shape[0] // 2]
+        if pixels.ndim != 2:
+            raise ValueError(f"Expected a 2D DICOM image, got shape {pixels.shape}")
+
+        pixels = pixels.astype(np.float32)
+        slope = float(getattr(dataset, "RescaleSlope", 1.0))
+        intercept = float(getattr(dataset, "RescaleIntercept", 0.0))
+        pixels = pixels * slope + intercept
+        image = pixels[None, ...]
+        image = _normalize_per_channel(image)
+        image = np.concatenate(
+            [image, np.zeros((3, image.shape[1], image.shape[2]), dtype=np.float32)],
+            axis=0,
+        )
+        size = int(self.cfg["data"]["image_size"])
+        image, _ = _resize_hw(image, None, size)
+        vis = image[0]
+        vis = vis - vis.min()
+        denom = vis.max() - vis.min()
+        if denom < 1e-6:
+            denom = 1.0
+        rgb = np.stack([(vis / denom * 255.0).astype(np.uint8)] * 3, axis=-1)
+        metadata = {
+            "modality": str(getattr(dataset, "Modality", "MR")),
+            "series_description": str(getattr(dataset, "SeriesDescription", "Unknown")),
+            "rows": str(getattr(dataset, "Rows", pixels.shape[0])),
+            "columns": str(getattr(dataset, "Columns", pixels.shape[1])),
+        }
+        return torch.from_numpy(image.copy()).float(), rgb, metadata
+
     @torch.inference_mode()
     def predict_array(self, image: torch.Tensor) -> np.ndarray:
         self.load()
@@ -129,6 +175,18 @@ class SegmentationService:
         image, gt_mask, rgb = self.preprocess_h5(path)
         pred = self.predict_array(image)
         return self._pack_result(rgb, pred, gt_mask, source=str(path))
+
+    def predict_dicom(self, path: Path) -> dict[str, Any]:
+        image, rgb, metadata = self.preprocess_dicom(path)
+        pred = self.predict_array(image)
+        result = self._pack_result(rgb, pred, None, source=str(path))
+        result["dataset"] = "Research DICOM upload"
+        result["source_format"] = "DICOM research image"
+        result["metadata"] = metadata
+        result["organism_basis"] = (
+            "DICOM metadata and upload contract; not inferred from image pixels"
+        )
+        return result
 
     def _pack_result(
         self,

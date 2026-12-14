@@ -109,6 +109,7 @@ python scripts/evaluate.py
 | [OR comparison](docs/or-comparison.md) | Manual vs AI outline in a normal OR |
 | [Development log](docs/dev-log.md) | Sprint notes and milestones |
 | [TESTS](docs/TESTS.md) | Which `.h5` scans show tumor vs clear |
+| [Research DICOM demo](docs/dicom-demo.md) | Supported DICOM upload behavior and limitations |
 
 ---
 
@@ -165,6 +166,15 @@ cd frontend && pnpm install && pnpm dev
 ```
 
 Open http://localhost:5173, drop a brain-scan `.h5` and check for a tumor. Demo file picks: [TESTS.md](docs/TESTS.md).
+
+### Research DICOM demo
+
+The upload endpoint also accepts a single `.dcm` or `.dicom` MR image. Neuro
+normalizes that image and pads the three missing BraTS channels so the current
+2D model can produce a review overlay. This is a research/demo adapter, not a
+full clinical DICOM-series workflow: it does not yet reconstruct a study,
+identify all MRI sequences, or provide a 3D volume measurement. The result is
+an AI draft for clinician review, not a diagnosis.
 
 ---
 

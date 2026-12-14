@@ -19,6 +19,8 @@ type PredictResponse = {
   image_png_base64: string
   mask_png_base64: string
   overlay_png_base64: string
+  source_format?: string
+  metadata?: Record<string, string>
 }
 
 type DemoCase = {
@@ -82,7 +84,7 @@ const DEMO_CASES: DemoCase[] = [
 ]
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '/api'
-const ACCEPTED_EXTENSIONS = ['.h5', '.hdf5'] as const
+const ACCEPTED_EXTENSIONS = ['.h5', '.hdf5', '.dcm', '.dicom'] as const
 
 async function apiErrorMessage(response: Response): Promise<string> {
   const body = await response.text()
@@ -119,16 +121,16 @@ function verdictFromCounts(counts: Record<string, number>): {
   if (tumorPx >= TUMOR_PIXEL_THRESHOLD) {
     return {
       found: true,
-      headline: 'Heads up, this scan looks suspicious.',
+      headline: 'A region needs clinician review.',
       detail:
-        'Our AI thinks there may be a tumor here. In a real clinic this would mean: get checked urgently, don\u2019t wait it out.',
+        'The model marked a region that may contain tumor-related tissue. This is a draft finding, not a diagnosis or an urgency decision.',
     }
   }
   return {
     found: false,
-    headline: 'Looking clear, no tumor spotted.',
+    headline: 'No suspicious region detected by the model.',
     detail:
-      'Nothing worrying showed up on this one. Demo verdict: you\u2019re free to go. (Still a demo, not a doctor.)',
+      'The model did not mark enough pixels to pass the demo threshold. A clinician must still review the full study.',
   }
 }
 
@@ -202,7 +204,7 @@ export default function App() {
     }
     const lower = next.name.toLowerCase()
     if (!ACCEPTED_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
-      setError('Unsupported file extension. Choose a BraTS HDF5 slice ending in .h5 or .hdf5.')
+      setError('Unsupported file. Choose a BraTS HDF5 slice (.h5/.hdf5) or one research DICOM image (.dcm/.dicom).')
       setFile(null)
       return
     }
@@ -237,6 +239,42 @@ export default function App() {
       setBusy(false)
     }
   }, [file])
+
+  const downloadSummary = useCallback(() => {
+    if (!result && !demoCase) return
+    const title = result ? 'Neuro AI review summary' : 'Neuro sample case summary'
+    const finding = verdict?.found
+      ? 'A region was marked for clinician review.'
+      : 'No suspicious region was detected by the model threshold.'
+    const details = result
+      ? [
+          `Source: ${result.source}`,
+          `Format: ${result.source_format ?? 'BraTS HDF5'}`,
+          `Dataset: ${result.dataset}`,
+          `Image size: ${result.image_size.join(' × ')}`,
+          `Highlighted pixels: ${tumorPixelCount(result.class_pixel_counts)}`,
+          result.metadata && Object.keys(result.metadata).length > 0
+            ? `DICOM metadata: ${Object.entries(result.metadata).map(([key, value]) => `${key}=${value}`).join(', ')}`
+            : '',
+        ].filter(Boolean)
+      : [`Sample: ${demoCase?.source}`, `Dataset reference: ${demoCase?.summary}`]
+    const text = [
+      title,
+      '',
+      'Finding',
+      finding,
+      '',
+      ...details,
+      '',
+      'Safety note: This research prototype is not a medical diagnosis. A qualified clinician must review the complete study and make clinical decisions.',
+    ].join('\n')
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'neuro-review-summary.txt'
+    link.click()
+    URL.revokeObjectURL(url)
+  }, [demoCase, result, verdict])
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
@@ -306,13 +344,13 @@ export default function App() {
         >
           <input
             type="file"
-            accept=".h5,.hdf5,application/x-hdf5"
+            accept=".h5,.hdf5,.dcm,.dicom,application/x-hdf5,application/dicom"
             onChange={(e) => onFiles(e.target.files)}
             aria-label="Upload a brain scan file"
           />
           <div className="upload-copy">
             <strong>Drop a brain scan here</strong>
-            <span>Human BraTS MRI only \u00b7 .h5 or .hdf5</span>
+            <span>BraTS HDF5 or one research DICOM image \u00b7 .h5, .hdf5, .dcm</span>
           </div>
         </div>
 
@@ -341,6 +379,11 @@ export default function App() {
           </button>
           {file ? (
             <span className="file-name">Selected: {file.name}</span>
+          ) : null}
+          {(result || demoCase) ? (
+            <button type="button" className="btn ghost" onClick={downloadSummary}>
+              Download review summary
+            </button>
           ) : null}
         </div>
 
@@ -387,17 +430,43 @@ export default function App() {
                   ? 'Dataset reference label'
                   : verdict.found
                     ? 'Needs attention'
-                    : 'All clear'}
+                    : 'No region marked'}
               </p>
               <h2 className="verdict-title">{verdict.headline}</h2>
               <p className="verdict-detail">{verdict.detail}</p>
               {result ? (
                 <p className="provenance">
-                  Expected organism: {result.organism} \u00b7 {result.dataset}.
-                  {result.organism_basis}.
+                  {result.source_format ?? 'BraTS HDF5'} \u00b7 {result.dataset}.
+                  {' '}{result.organism_basis}.
                 </p>
               ) : null}
             </div>
+
+            {result ? (
+              <div className="metric-row" aria-label="AI review details">
+                <div className="metric">
+                  <span>Highlighted area</span>
+                  <strong>
+                    {((tumorPixelCount(result.class_pixel_counts) /
+                      (result.image_size[0] * result.image_size[1])) *
+                      100).toFixed(1)}%
+                  </strong>
+                  <small>of this displayed slice</small>
+                </div>
+                <div className="metric">
+                  <span>Review status</span>
+                  <strong>{verdict.found ? 'Needs review' : 'No region marked'}</strong>
+                  <small>AI estimate, not a diagnosis</small>
+                </div>
+                {result.metadata && Object.keys(result.metadata).length > 0 ? (
+                  <div className="metric">
+                    <span>Image source</span>
+                    <strong>{result.metadata.modality ?? 'DICOM'}</strong>
+                    <small>{result.metadata.series_description ?? 'Research image'}</small>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             {demoCase ? (
               <div className="case-notes">

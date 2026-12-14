@@ -13,6 +13,7 @@ dependencies = [
   "h5py",
   "pandas",
   "pillow",
+  "pydicom>=3.0",
   "scikit-image",
   "matplotlib",
   "pyyaml",

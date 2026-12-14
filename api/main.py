@@ -81,6 +81,8 @@ class PredictResponse(BaseModel):
     image_png_base64: str = Field(description="Grayscale MRI slice as PNG base64")
     mask_png_base64: str = Field(description="Colorized predicted mask PNG base64")
     overlay_png_base64: str = Field(description="MRI + mask overlay PNG base64")
+    source_format: str = "BraTS HDF5"
+    metadata: dict[str, str] = Field(default_factory=dict)
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -112,21 +114,21 @@ def model_info() -> ModelResponse:
 
 @app.post("/predict", response_model=PredictResponse)
 async def predict(
-    file: UploadFile = File(..., description="BraTS HDF5 slice (volume_*_slice_*.h5)"),
+    file: UploadFile = File(..., description="BraTS HDF5 slice or research DICOM image"),
 ) -> PredictResponse:
     if not file.filename:
         raise HTTPException(status_code=400, detail="Missing filename")
     suffix = Path(file.filename).suffix.lower()
-    if suffix not in SUPPORTED_HDF5_SUFFIXES:
+    supported_dicom = {".dcm", ".dicom"}
+    if suffix not in SUPPORTED_HDF5_SUFFIXES | supported_dicom:
         raise HTTPException(
             status_code=400,
             detail=(
-                f"Unsupported file extension '{suffix or '(none)'}'. Upload a .h5 or .hdf5 "
-                "BraTS slice; other formats must be converted because this model reads "
-                "HDF5 image and mask datasets."
+                f"Unsupported file extension '{suffix or '(none)'}'. Upload a .h5/.hdf5 "
+                "BraTS slice or a .dcm/.dicom research image."
             ),
         )
-    if not is_brats_slice_filename(file.filename):
+    if suffix not in supported_dicom and not is_brats_slice_filename(file.filename):
         raise HTTPException(
             status_code=400,
             detail=(
@@ -148,12 +150,15 @@ async def predict(
         tmp.write(raw)
         tmp.flush()
         try:
-            validate_brats_h5(Path(tmp.name), filename=file.filename)
-            result = service.predict_h5(Path(tmp.name))
+            if suffix in supported_dicom:
+                result = service.predict_dicom(Path(tmp.name))
+            else:
+                validate_brats_h5(Path(tmp.name), filename=file.filename)
+                result = service.predict_h5(Path(tmp.name))
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(
                 status_code=400,
-                detail=f"This file could not be read as a valid BraTS HDF5 slice: {exc}",
+                detail=f"This file could not be read as a supported research scan: {exc}",
             ) from exc
 
     result["source"] = file.filename
