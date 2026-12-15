@@ -1,6 +1,6 @@
 # Neuro
 
-**Segment brain tumors on MRI with deep learning.**
+**Segment tumors and organs on MRI and CT: brain, kidney, liver, lung and heart.**
 
 [![Python 3.10–3.12](https://img.shields.io/badge/python-3.10%E2%80%933.12-A8D5BA)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.x-7FB69A)](https://pytorch.org/)
@@ -8,20 +8,20 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-A8D5BA)](https://fastapi.tiangolo.com/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-7FB69A)](LICENSE)
 
-> I built Neuro so a computer can help spot brain tumors on MRI then show a plain-English result in a simple web UI.
+> I built Neuro so a computer can help spot tumors on MRI and CT scans, then show a plain-English result in a simple web UI. It started with the brain; the same pipeline now covers kidney, liver, lung and heart.
 
-This repo is my research-to-demo pipeline: train a 2D segmentation model on BraTS slices, serve it with FastAPI, and review findings in the frontend.
+This repo is my research-to-demo pipeline: train one 2D segmentation model per organ, serve them all from one FastAPI service, and review findings in one frontend. Pick an organ, drop in a scan, get an overlay.
 
 ---
 
 ## The problem I’m tackling
 
-Brain MRI is packed with information, but **finding and outlining a tumor by hand is slow, tiring, and easy to miss on a busy day**. Specialists already know how to read scans; the bottleneck is time and consistency when every pixel of a lesion may matter for treatment planning.
+Scans are packed with information, but **finding and outlining a tumor by hand is slow, tiring, and easy to miss on a busy day**. Specialists already know how to read scans; the bottleneck is time and consistency when every pixel of a lesion may matter for treatment planning. That holds for a glioma on brain MRI as much as a kidney or liver tumor on abdominal CT.
 
 ```mermaid
 flowchart LR
   subgraph today ["Today without AI assist"]
-    Scan[MRI arrives] --> Human[Expert looks through dozens of cuts]
+    Scan[MRI / CT arrives] --> Human[Expert looks through dozens of cuts]
     Human --> Draw[Hand-draw where the tumor is]
     Draw --> Wait[Planning waits on that outline]
   end
@@ -42,61 +42,81 @@ flowchart LR
 | **Scale** | More scans than specialist hours |
 | **Consistency** | Outlines differ person to person |
 | **Latency** | Waiting on a careful contour delays care planning |
-| **Coverage** | Not every site has a neuro expert at 2 a.m. |
+| **Coverage** | Not every site has a specialist for every organ at 2 a.m. |
 
-**What Neuro does about it:** I train a model to paint “look here” on each 2D cut of a multi-sequence MRI, then expose that as an API + UI so a human can still decide — the AI is an assistant, not a doctor.
+**What Neuro does about it:** for each organ I train a model to paint “look here” on each 2D cut of a scan, then expose all of them through one API + UI so a human can still decide. The AI is an assistant, not a doctor.
 
 See also [OR comparison](docs/or-comparison.md) and the [case study](docs/case-study.md).
 
 ---
 
+## Organs
+
+Every organ gets its **own** model, because a network trained on 4-channel brain MRI can’t read a single-channel abdominal CT. They share everything else: data loader, U-Net, training loop, API and UI. Each organ is one entry in [`src/neuro/organs.py`](src/neuro/organs.py) (classes, colors, upload formats) plus one YAML config.
+
+| Organ | Dataset | Modality | Classes | Config | Checkpoint |
+|-------|---------|----------|---------|--------|------------|
+| **Brain** | [BraTS 2020](https://www.kaggle.com/datasets/awsaf49/brats2020-training-data) | MRI (4 sequences) | necrotic core, edema, enhancing tumor | `configs/brats2d_unet.yaml` | `checkpoints/best.pt` |
+| **Kidney** | [KiTS23](https://github.com/neheller/kits23) | CT | kidney, tumor, cyst | `configs/kidney2d_unet.yaml` | `checkpoints/kidney/best.pt` |
+| **Liver** | [MSD Task03](http://medicaldecathlon.com) (LiTS) | CT | liver, tumor | `configs/liver2d_unet.yaml` | `checkpoints/liver/best.pt` |
+| **Lung** | [MSD Task06](http://medicaldecathlon.com) | CT | tumor | `configs/lung2d_unet.yaml` | `checkpoints/lung/best.pt` |
+| **Heart** | [MSD Task02](http://medicaldecathlon.com) | MRI | left atrium (anatomy, no lesion class) | `configs/heart2d_unet.yaml` | `checkpoints/heart/best.pt` |
+
+The verdict counts only **finding** classes (tumor, cyst, the brain tumor regions), never the normal kidney/liver outline. Heart is anatomy-only: it outlines the left atrium and reports that, not a finding.
+
+---
+
 ## Where the data came from
 
-I use public **BraTS 2020** brain-tumor MRI data, packaged on Kaggle as ready-made 2D slices:
+| Organ | Source | What I pulled | License |
+|-------|--------|---------------|---------|
+| Brain | Kaggle [`awsaf49/brats2020-training-data`](https://www.kaggle.com/datasets/awsaf49/brats2020-training-data) | Per-slice **HDF5** (`volume_*_slice_*.h5`, ~57k slices) via Kaggle API (`scripts/download_brats.py`) | BraTS challenge terms |
+| Liver, lung, heart | Medical Segmentation Decathlon, MONAI’s S3 mirror `msd-for-monai.s3-us-west-2.amazonaws.com` | NIfTI volumes (`imagesTr/`, `labelsTr/`) | CC-BY-SA 4.0 |
+| Kidney | KiTS23: images from Hugging Face `neheller/KiTS-Challenge-Imaging`, labels from `github.com/neheller/kits23` | NIfTI volumes (`case_*/imaging.nii.gz` + `segmentation.nii.gz`) | CC-BY-NC-SA 4.0 (**non-commercial**) |
 
-| Item | Detail |
-|------|--------|
-| **Source** | [awsaf49/brats2020-training-data](https://www.kaggle.com/datasets/awsaf49/brats2020-training-data) on Kaggle |
-| **Origin** | BraTS 2020 challenge, multi-institution pre-op MRI (gliomas), expert-approved labels |
-| **What I downloaded** | Per-slice **HDF5** files (`volume_*_slice_*.h5`) + metadata CSV |
-| **What’s in each file** | 4 MRI channels (T1, T1ce, T2, FLAIR) + a tumor label mask |
-| **On disk here** | `data/brats2020/` (gitignored; ~57k slices after unzip) |
-| **How I pulled it** | Kaggle API with a `KGAT` token (`scripts/download_brats.py`) |
+Everything lives under `data/` (gitignored). The full CT datasets are 9–30 GB each, so `scripts/download_organ_data.py --cases N` fetches only a sample. For MSD it reads the tar’s headers with HTTP range requests and downloads just the chosen image/label pairs.
 
-Labels mark tumor-related tissue (core / edema / enhancing-style regions). Mid-stack slices usually have tumor; top/bottom cuts are often clear — I documented demo picks in [TESTS.md](docs/TESTS.md).
+**Brain details:** 4 MRI channels (T1, T1ce, T2, FLAIR) + a tumor mask per slice; labels mark core / edema / enhancing regions. Mid-stack slices usually have tumor; top/bottom cuts are often clear. Demo picks are in [TESTS.md](docs/TESTS.md).
 
 ---
 
 ## How I trained it
 
-I teach a **2D U-Net** (MONAI + PyTorch) to map each MRI cut → a colored map of “normal” vs “suspicious” pixels.
+A **2D U-Net** (MONAI + PyTorch) per organ maps each cut → a colored map of “normal” vs “suspicious” pixels.
 
 ```mermaid
 flowchart LR
-  H5["HDF5 brain cuts"] --> Prep["Normalize + resize"]
-  Prep --> UNet["2D U-Net"]
+  H5["Brain: HDF5 slices"] --> Prep["Normalize + resize"]
+  NII["CT / MRI: NIfTI volumes"] --> Slice["prepare_volumes.py<br/>CT window or z-score → .npz slices"] --> Prep
+  Prep --> UNet["2D U-Net (one per organ)"]
   UNet --> Loss["Compare to expert mask"]
-  Loss --> Weights["checkpoints/best.pt"]
+  Loss --> Weights["checkpoints/&lt;organ&gt;/best.pt"]
   Weights --> API["FastAPI + UI"]
 ```
 
 | Step | What I did |
 |------|------------|
-| **Model** | MONAI `UNet`, 4 input channels → 4 output classes |
-| **Loss** | Cross-entropy vs the labeled mask |
-| **Metric** | Dice score on a held-out patient split (no slice leakage across patients) |
-| **Config** | [`configs/brats2d_unet.yaml`](configs/brats2d_unet.yaml) — CPU-friendly (e.g. 64×64, small patient subset) |
-| **Scripts** | `scripts/train.py`, `scripts/evaluate.py` |
-| **First smoke run** | Tiny **synthetic** HDF5 pack so the loop worked before Kaggle finished |
-| **Real data** | Same scripts pointed at `data/brats2020/` once the BraTS pack was on disk |
+| **Model** | MONAI `UNet`: 4 input channels for brain, 1 for every other organ |
+| **Intensity** | Brain + heart MRI: z-score. CT: clipped to an organ-specific Hounsfield window (`prepare.ct_window`) and scaled to [0, 1] |
+| **Loss** | Cross-entropy for brain; Dice + cross-entropy for the others (the target is a tiny fraction of each slice) |
+| **Metric** | Global Dice on a held-out patient split (overlap summed over every val slice, so empty slices can’t inflate it; no slice leakage across patients) |
+| **Configs** | `configs/<organ>2d_unet.yaml`, CPU-friendly (64–256 px, small patient subsets) |
+| **Scripts** | `scripts/train.py --organ <organ>`, `scripts/evaluate.py --organ <organ>` |
+| **Smoke tests** | Synthetic data first (`make_synthetic_brats.py`, `make_synthetic_ct.py`), so the loop worked before real downloads finished |
 
-Honest note for demos: if `checkpoints/best.pt` is still from the synthetic smoke train, overlays on real BraTS will be weak. I retrain on real patients when I want a sharper pitch:
+### Current results (CPU, small samples)
 
-```bash
-source .venv/bin/activate
-python scripts/train.py --epochs 5 --max-patients 8
-python scripts/evaluate.py
-```
+Global Dice on held-out patients, mean over foreground classes:
+
+| Organ | Patients (train / val) | Epochs | Dice | Notes |
+|-------|------------------------|--------|------|-------|
+| Heart | 16 / 4 | 20 | **0.81** | Full MSD Task02 |
+| Liver | 3 / 1 | 20 | **0.42** | Liver outline 0.83, tumor 0.00: finds the organ, not yet the lesions |
+| Brain | 6 / 2 | 5 | **0.17** | 64 px, 8-patient subset; edema 0.34, core 0.13, enhancing 0.04 |
+| Kidney | 2 / 1 | 20 | **0.08** | Kidney outline 0.23, tumor and cyst 0.00 |
+| Lung | 3 / 1 | 30 | **0.00** | Predicts no tumor yet: ~25 tumor slices isn’t enough |
+
+Honest note for demos: only heart is a usable model so far. Liver finds the organ but not its tumors, and brain, kidney and lung are **pipeline proofs**. Tumor classes need far more patients than these samples (and ideally a GPU). Earlier brain numbers (~0.80) came from a batch-averaged Dice that scored empty slices as perfect; the table above uses the corrected metric.
 
 ---
 
@@ -108,7 +128,7 @@ python scripts/evaluate.py
 | [Case Study](docs/case-study.md) | Problem, audience, and product framing |
 | [OR comparison](docs/or-comparison.md) | Manual vs AI outline in a normal OR |
 | [Development log](docs/dev-log.md) | Sprint notes and milestones |
-| [TESTS](docs/TESTS.md) | Which `.h5` scans show tumor vs clear |
+| [TESTS](docs/TESTS.md) | Which brain `.h5` scans show tumor vs clear |
 | [Research DICOM demo](docs/dicom-demo.md) | Supported DICOM upload behavior and limitations |
 
 ---
@@ -118,13 +138,13 @@ python scripts/evaluate.py
 | Component     | Technology |
 |---------------|------------|
 | Deep Learning | PyTorch 2.x + MONAI |
-| Data          | BraTS 2020 HDF5 slices (Kaggle `awsaf49/brats2020-training-data`) |
-| Training      | 2D U-Net, CPU-friendly configs |
+| Data          | BraTS 2020 HDF5 slices; KiTS23 + Medical Segmentation Decathlon NIfTI volumes (nibabel) |
+| Training      | 2D U-Net per organ, CPU-friendly configs |
 | API           | FastAPI |
 | Packaging     | [uv](https://docs.astral.sh/uv/) |
 | Frontend      | Vite + React (**pnpm**) |
 
-**Python:** `>=3.10,<3.13` I use **3.12** (PyTorch wheels don’t support 3.13+ yet).
+**Python:** `>=3.10,<3.13`. I use **3.12** (PyTorch wheels don’t support 3.13+ yet).
 
 ---
 
@@ -133,7 +153,8 @@ python scripts/evaluate.py
 ### Prerequisites
 
 - Python **3.12** via [uv](https://docs.astral.sh/uv/)
-- BraTS data under `data/brats2020/` (or run `scripts/download_brats.py` with `KAGGLE_API_TOKEN`)
+- Brain: BraTS data under `data/brats2020/` (or run `scripts/download_brats.py` with `KAGGLE_API_TOKEN`)
+- Other organs: `scripts/download_organ_data.py` (below)
 
 ### Environment
 
@@ -151,9 +172,18 @@ uv pip install -e .
 ### Train / evaluate
 
 ```bash
-python scripts/train.py --epochs 2 --max-patients 4
-python scripts/evaluate.py
+# Brain (BraTS HDF5 slices)
+python scripts/train.py --organ brain --epochs 5 --max-patients 8
+python scripts/evaluate.py --organ brain
+
+# Any other organ: download a sample → slice it → train → evaluate
+python scripts/download_organ_data.py --organ liver --cases 5   # drop --cases for the full dataset
+python scripts/prepare_volumes.py --organ liver
+python scripts/train.py --organ liver --epochs 20
+python scripts/evaluate.py --organ liver
 ```
+
+`--organ` is one of `brain`, `kidney`, `liver`, `lung`, `heart` (default `brain`). To smoke-test a CT organ without downloading anything: `python scripts/make_synthetic_ct.py --organ liver`, then `prepare_volumes.py --organ liver --raw-root data/liver/synthetic`.
 
 ### API + UI
 
@@ -165,61 +195,39 @@ uvicorn api.main:app --reload --host 0.0.0.0 --port 8000
 cd frontend && pnpm install && pnpm dev
 ```
 
-Open http://localhost:5173, drop a brain-scan `.h5` and check for a tumor. Demo file picks: [TESTS.md](docs/TESTS.md).
+Open http://localhost:5173, pick an organ, and drop in a scan. The API loads every organ that has a checkpoint at startup.
+
+| Endpoint | What it does |
+|----------|--------------|
+| `GET /organs` | Organs, their classes/colors, and whether each has a trained model |
+| `GET /health` | Service status + `models_loaded` per organ |
+| `GET /model?organ=heart` | Checkpoint details for one organ |
+| `POST /predict` | Multipart `file` + `organ` (default `brain`) + optional `slice_index` |
+
+| Organ | Upload formats |
+|-------|----------------|
+| Brain | BraTS `.h5` / `.hdf5` slice, single `.dcm` MR image |
+| Kidney, liver, lung, heart | `.nii` / `.nii.gz` volume, prepared `.npz` slice, single `.dcm` image |
+
+Uploading a whole NIfTI volume makes the model scan every slice and return the one with the largest finding (or largest outline, for heart); pass `slice_index` to choose one yourself.
+
+### Sample cases
+
+The UI has reference samples for each organ that work **without the API**: three BraTS slices for brain, and two each for liver, lung and heart, taken from **held-out patients** the models never trained on. Each non-brain sample also offers its slice as a downloadable `.npz`, so you can drop it straight back into the upload box to test the model. Regenerate them with:
+
+```bash
+python scripts/export_demo_cases.py      # brain (BraTS)
+python scripts/export_organ_demos.py     # liver, lung, heart → frontend/public/demos/index.json
+```
+
+Colored areas in samples are the **expert dataset label**, not a model prediction.
 
 ### Research DICOM demo
 
-The upload endpoint also accepts a single `.dcm` or `.dicom` MR image. Neuro
-normalizes that image and pads the three missing BraTS channels so the current
-2D model can produce a review overlay. This is a research/demo adapter, not a
-full clinical DICOM-series workflow: it does not yet reconstruct a study,
-identify all MRI sequences, or provide a 3D volume measurement. The result is
-an AI draft for clinician review, not a diagnosis.
-
-### Other organs: kidney, liver, lung, heart
-
-The same pipeline runs for more than one organ. Each organ gets its **own** model,
-because a network trained on 4-channel brain MRI can't read a single-channel abdominal CT.
-Organs are defined in [`src/neuro/organs.py`](src/neuro/organs.py) (classes, colors,
-upload formats) plus one YAML config each.
-
-| Organ | Dataset | Modality | Classes | Config | Checkpoint |
-|-------|---------|----------|---------|--------|------------|
-| Brain | BraTS 2020 | MRI (4 seq.) | core, edema, enhancing | `configs/brats2d_unet.yaml` | `checkpoints/best.pt` |
-| Kidney | [KiTS23](https://github.com/neheller/kits23) | CT | kidney, tumor, cyst | `configs/kidney2d_unet.yaml` | `checkpoints/kidney/best.pt` |
-| Liver | [MSD Task03](http://medicaldecathlon.com) (LiTS) | CT | liver, tumor | `configs/liver2d_unet.yaml` | `checkpoints/liver/best.pt` |
-| Lung | [MSD Task06](http://medicaldecathlon.com) | CT | tumor | `configs/lung2d_unet.yaml` | `checkpoints/lung/best.pt` |
-| Heart | [MSD Task02](http://medicaldecathlon.com) | MRI | left atrium (anatomy, no lesion class) | `configs/heart2d_unet.yaml` | `checkpoints/heart/best.pt` |
-
-```bash
-python scripts/download_organ_data.py --organ liver --cases 5   # sample; drop --cases for the full ~29 GB
-python scripts/prepare_volumes.py --organ liver       # NIfTI → windowed per-slice .npz
-python scripts/train.py --organ liver
-python scripts/evaluate.py --organ liver
-```
-
-To smoke-test without downloading anything, run
-`python scripts/make_synthetic_ct.py --organ liver`, then
-`prepare_volumes.py --organ liver --raw-root data/liver/synthetic`.
-
-CT slices are clipped to an organ-specific Hounsfield window (`prepare.ct_window`); heart MRI
-slices are z-scored instead. All are trained with Dice + cross-entropy, because the target
-is only a tiny fraction of each slice.
-The API takes an `organ` form field on `/predict` (default `brain`). Non-brain organs accept
-`.nii`/`.nii.gz` volumes, prepared `.npz` slices, and single DICOM images. Uploading a
-whole volume makes the model scan every axial slice and return the slice with the largest
-finding; pass `slice_index` to choose one yourself. `GET /organs` lists the organs and
-whether each has a trained model, and the UI's organ picker uses that list. The
-verdict counts only tumor/cyst pixels, not the normal kidney/liver outline; for heart it reports
-the outlined structure rather than a finding.
-
-Data sources: MSD tasks (CC-BY-SA 4.0) come from MONAI's S3 mirror
-(`msd-for-monai.s3-us-west-2.amazonaws.com`); KiTS23 images from Hugging Face
-(`neheller/KiTS-Challenge-Imaging`) and labels from `github.com/neheller/kits23`
-(CC-BY-NC-SA 4.0, **non-commercial**).
+The upload endpoint also accepts a single `.dcm` / `.dicom` image. For brain, Neuro normalizes the MR image and pads the three missing BraTS channels so the 2D model can produce a review overlay. For CT organs it converts pixels to Hounsfield units with the DICOM rescale slope/intercept, then applies the organ’s window. This is a research/demo adapter, not a full clinical DICOM-series workflow: it does not reconstruct a study, identify all MRI sequences, or provide a 3D volume measurement. The result is an AI draft for clinician review, not a diagnosis.
 
 ---
 
 ## License
 
-Apache 2.0 see [LICENSE](LICENSE).
+Apache 2.0, see [LICENSE](LICENSE). Datasets keep their own licenses (see [Where the data came from](#where-the-data-came-from)).

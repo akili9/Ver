@@ -37,3 +37,36 @@ def dice_mean(
     ignore_background: bool = True,
 ) -> torch.Tensor:
     return dice_per_class(pred, target, num_classes, ignore_background).mean()
+
+
+class DiceAccumulator:
+    """Global Dice per class over a whole split.
+
+    Batch-averaged Dice scores a batch with no target *and* no prediction as a perfect
+    1.0, so splits with many empty slices (healthy brain cuts, lung slices without a
+    nodule) look far better than the model is. Summing overlap over every slice first
+    avoids that: a class is only scored where it actually appears.
+    """
+
+    def __init__(self, num_classes: int) -> None:
+        self.num_classes = num_classes
+        self.inter = torch.zeros(num_classes - 1, dtype=torch.float64)
+        self.denom = torch.zeros(num_classes - 1, dtype=torch.float64)
+
+    def update(self, pred: torch.Tensor, target: torch.Tensor) -> None:
+        for i, c in enumerate(range(1, self.num_classes)):
+            p = pred == c
+            t = target == c
+            self.inter[i] += float((p & t).sum())
+            self.denom[i] += float(p.sum() + t.sum())
+
+    def per_class(self) -> list[float | None]:
+        """Dice per foreground class; None if the class never appears in pred or target."""
+        return [
+            float(2 * i / d) if d > 0 else None
+            for i, d in zip(self.inter.tolist(), self.denom.tolist())
+        ]
+
+    def mean(self) -> float:
+        scores = [s for s in self.per_class() if s is not None]
+        return sum(scores) / len(scores) if scores else 0.0

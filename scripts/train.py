@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from neuro.config import load_config
 from neuro.data import build_dataset
-from neuro.metrics import dice_mean
+from neuro.metrics import DiceAccumulator
 from neuro.models import build_loss, build_model
 from neuro.organs import ORGANS, get_organ
 
@@ -103,7 +103,7 @@ def main() -> int:
 
         model.eval()
         val_loss = 0.0
-        val_dice = 0.0
+        dice_acc = DiceAccumulator(num_classes)
         n_val = 0
         with torch.no_grad():
             for batch in tqdm(val_loader, desc=f"epoch {epoch} val"):
@@ -113,12 +113,12 @@ def main() -> int:
                 loss = loss_fn(logits, masks)
                 pred = logits.argmax(dim=1)
                 val_loss += float(loss.item())
-                val_dice += float(dice_mean(pred, masks, num_classes).item())
+                dice_acc.update(pred, masks)
                 n_val += 1
 
         train_loss = running_loss / max(n_batches, 1)
         val_loss /= max(n_val, 1)
-        val_dice /= max(n_val, 1)
+        val_dice = dice_acc.mean()  # global Dice over the whole val split
         row = {
             "epoch": float(epoch),
             "train_loss": train_loss,

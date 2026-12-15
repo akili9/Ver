@@ -15,7 +15,7 @@ data:
   root: data/lung/slices
   max_patients: 8  # null = all cases
   val_fraction: 0.2
-  image_size: 128
+  image_size: 256  # nodules are tiny; 128 px shrinks them to a few pixels
   num_workers: 0
   # MSD Task06 labels: 0 bg, 1 tumor
   num_classes: 2

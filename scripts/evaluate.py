@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from neuro.config import load_config
 from neuro.data import build_dataset
-from neuro.metrics import dice_mean, dice_per_class
+from neuro.metrics import DiceAccumulator, dice_mean
 from neuro.models import build_loss, build_model
 from neuro.organs import ORGANS, get_organ
 
@@ -68,7 +68,7 @@ def main() -> int:
 
     total_loss = 0.0
     total_dice = 0.0
-    class_dice_sum = None
+    dice_acc = DiceAccumulator(num_classes)
     n = 0
     with torch.no_grad():
         for batch in tqdm(loader, desc="evaluate"):
@@ -77,10 +77,9 @@ def main() -> int:
             logits = model(images)
             loss = loss_fn(logits, masks)
             pred = logits.argmax(dim=1)
-            dpc = dice_per_class(pred, masks, num_classes)
+            dice_acc.update(pred, masks)
             total_loss += float(loss.item())
             total_dice += float(dice_mean(pred, masks, num_classes).item())
-            class_dice_sum = dpc if class_dice_sum is None else class_dice_sum + dpc
             n += 1
 
     summary = {
@@ -88,10 +87,11 @@ def main() -> int:
         "checkpoint": str(args.checkpoint),
         "num_batches": n,
         "val_loss": total_loss / max(n, 1),
-        "val_dice_mean": total_dice / max(n, 1),
-        "val_dice_per_class_excl_bg": (
-            (class_dice_sum / max(n, 1)).tolist() if class_dice_sum is not None else []
-        ),
+        # Global Dice: overlap summed over every val slice, then scored per class.
+        "val_dice_mean": dice_acc.mean(),
+        "val_dice_per_class_excl_bg": dice_acc.per_class(),
+        # Old batch-averaged score, kept for comparison; inflated by empty slices.
+        "val_dice_batch_mean_legacy": total_dice / max(n, 1),
     }
     out = ckpt_dir / "eval_summary.json"
     out.parent.mkdir(parents=True, exist_ok=True)

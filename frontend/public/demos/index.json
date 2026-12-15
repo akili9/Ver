@@ -1,0 +1,167 @@
+[
+  {
+    "id": "clear",
+    "title": "Clear reference",
+    "source": "volume_1_slice_10.h5",
+    "summary": "No tumor pixels are marked in this slice’s reference label. Demo verdict: clear for this cut, so you can go grab some KFC. It still says nothing about the rest of a scan.",
+    "where": "Nowhere on this slice: the reference label contains no marked tumor pixels. A clear single cut does not mean the full scan is clear.",
+    "nerdy": "240 × 240 pixels · 4 MRI channels (T1, T1ce, T2, FLAIR) · 0 / 57,600 tumor-labeled pixels.",
+    "organ": "brain",
+    "has_tumor": false,
+    "source_dataset": "BraTS 2020",
+    "label_semantics": "Expert dataset reference mask; not an AI prediction.",
+    "images": {
+      "scan": "/demos/clear/scan.png",
+      "label": "/demos/clear/label.png",
+      "overlay": "/demos/clear/overlay.png"
+    }
+  },
+  {
+    "id": "tumor-a",
+    "title": "Tumor example A",
+    "source": "volume_1_slice_68.h5",
+    "summary": "The expert reference label marks tumor tissue on this slice.",
+    "where": "On the displayed slice, the labeled region sits around the center and extends toward the right side of the image. Image-orientation metadata is not included, so this view cannot reliably identify anatomical left or right.",
+    "nerdy": "240 × 240 pixels · 5,040 labeled pixels (8.8%) · label centroid at x=52%, y=39% of the displayed image · 3 non-background label classes.",
+    "organ": "brain",
+    "has_tumor": true,
+    "source_dataset": "BraTS 2020",
+    "label_semantics": "Expert dataset reference mask; not an AI prediction.",
+    "images": {
+      "scan": "/demos/tumor-a/scan.png",
+      "label": "/demos/tumor-a/label.png",
+      "overlay": "/demos/tumor-a/overlay.png"
+    }
+  },
+  {
+    "id": "tumor-b",
+    "title": "Tumor example B",
+    "source": "volume_40_slice_56.h5",
+    "summary": "The expert reference label marks tumor tissue on this slice.",
+    "where": "On the displayed slice, the labeled region is left of center and extends across the middle. Image-orientation metadata is not included, so this view cannot reliably identify anatomical left or right.",
+    "nerdy": "240 × 240 pixels · 4,881 labeled pixels (8.5%) · label centroid at x=29%, y=53% of the displayed image · 3 non-background label classes.",
+    "organ": "brain",
+    "has_tumor": true,
+    "source_dataset": "BraTS 2020",
+    "label_semantics": "Expert dataset reference mask; not an AI prediction.",
+    "images": {
+      "scan": "/demos/tumor-b/scan.png",
+      "label": "/demos/tumor-b/label.png",
+      "overlay": "/demos/tumor-b/overlay.png"
+    }
+  },
+  {
+    "id": "liver-tumor",
+    "organ": "liver",
+    "title": "Liver tumor example",
+    "source": "liver_case_liver_77_slice_77.npz",
+    "summary": "The expert reference label marks tumor tissue on this slice.",
+    "where": "The labeled tumor sits in the upper part of the displayed image, right of center.",
+    "nerdy": "256 × 256 pixels · 1 CT, windowed channel · 8,808 labeled pixels (13.4%) · 311 tumor pixels · held-out patient liver_77, slice 77.",
+    "has_tumor": true,
+    "source_dataset": "MSD Task03 Liver (LiTS)",
+    "license": "CC-BY-SA 4.0, Medical Segmentation Decathlon (medicaldecathlon.com)",
+    "label_semantics": "Expert dataset reference mask; not an AI prediction.",
+    "images": {
+      "scan": "/demos/liver/tumor/scan.png",
+      "label": "/demos/liver/tumor/label.png",
+      "overlay": "/demos/liver/tumor/overlay.png"
+    },
+    "sample_file": "/demos/liver/tumor/liver_case_liver_77_slice_77.npz"
+  },
+  {
+    "id": "liver-clear",
+    "organ": "liver",
+    "title": "Liver, no tumor on this slice",
+    "source": "liver_case_liver_77_slice_80.npz",
+    "summary": "The liver is visible, but no tumor pixels are labeled on this slice. A clear single slice does not mean the whole scan is clear.",
+    "where": "The labeled liver sits in the upper part of the displayed image, right of center; nothing is marked as tumor.",
+    "nerdy": "256 × 256 pixels · 1 CT, windowed channel · 9,404 labeled pixels (14.3%) · 0 tumor pixels · held-out patient liver_77, slice 80.",
+    "has_tumor": false,
+    "source_dataset": "MSD Task03 Liver (LiTS)",
+    "license": "CC-BY-SA 4.0, Medical Segmentation Decathlon (medicaldecathlon.com)",
+    "label_semantics": "Expert dataset reference mask; not an AI prediction.",
+    "images": {
+      "scan": "/demos/liver/clear/scan.png",
+      "label": "/demos/liver/clear/label.png",
+      "overlay": "/demos/liver/clear/overlay.png"
+    },
+    "sample_file": "/demos/liver/clear/liver_case_liver_77_slice_80.npz"
+  },
+  {
+    "id": "lung-nodule",
+    "organ": "lung",
+    "title": "Lung tumor example",
+    "source": "lung_case_lung_078_slice_71.npz",
+    "summary": "The expert reference label marks tumor tissue on this slice.",
+    "where": "The labeled tumor sits in the lower part of the displayed image, left of center.",
+    "nerdy": "256 × 256 pixels · 1 CT, windowed channel · 350 labeled pixels (0.5%) · 350 tumor pixels · held-out patient lung_078, slice 71.",
+    "has_tumor": true,
+    "source_dataset": "MSD Task06 Lung",
+    "license": "CC-BY-SA 4.0, Medical Segmentation Decathlon (medicaldecathlon.com)",
+    "label_semantics": "Expert dataset reference mask; not an AI prediction.",
+    "images": {
+      "scan": "/demos/lung/nodule/scan.png",
+      "label": "/demos/lung/nodule/label.png",
+      "overlay": "/demos/lung/nodule/overlay.png"
+    },
+    "sample_file": "/demos/lung/nodule/lung_case_lung_078_slice_71.npz"
+  },
+  {
+    "id": "lung-clear",
+    "organ": "lung",
+    "title": "Lung, no tumor on this slice",
+    "source": "lung_case_lung_078_slice_79.npz",
+    "summary": "The lung is visible, but no tumor pixels are labeled on this slice. A clear single slice does not mean the whole scan is clear.",
+    "where": "Nothing is labeled on this slice.",
+    "nerdy": "256 × 256 pixels · 1 CT, windowed channel · 0 labeled pixels (0.0%) · 0 tumor pixels · held-out patient lung_078, slice 79.",
+    "has_tumor": false,
+    "source_dataset": "MSD Task06 Lung",
+    "license": "CC-BY-SA 4.0, Medical Segmentation Decathlon (medicaldecathlon.com)",
+    "label_semantics": "Expert dataset reference mask; not an AI prediction.",
+    "images": {
+      "scan": "/demos/lung/clear/scan.png",
+      "label": "/demos/lung/clear/label.png",
+      "overlay": "/demos/lung/clear/overlay.png"
+    },
+    "sample_file": "/demos/lung/clear/lung_case_lung_078_slice_79.npz"
+  },
+  {
+    "id": "heart-atrium-a",
+    "organ": "heart",
+    "title": "Left atrium example A",
+    "source": "heart_case_la_014_slice_52.npz",
+    "summary": "The expert reference label outlines the left atrium. This is normal anatomy, not a lesion.",
+    "where": "The outlined left atrium sits in the middle part of the displayed image, near the center.",
+    "nerdy": "256 × 256 pixels · 1 MRI, z-score normalized channel · 1,237 labeled pixels (1.9%) · held-out patient la_014, slice 52.",
+    "has_tumor": false,
+    "source_dataset": "MSD Task02 Heart",
+    "license": "CC-BY-SA 4.0, Medical Segmentation Decathlon (medicaldecathlon.com)",
+    "label_semantics": "Expert dataset reference mask; not an AI prediction.",
+    "images": {
+      "scan": "/demos/heart/atrium-a/scan.png",
+      "label": "/demos/heart/atrium-a/label.png",
+      "overlay": "/demos/heart/atrium-a/overlay.png"
+    },
+    "sample_file": "/demos/heart/atrium-a/heart_case_la_014_slice_52.npz"
+  },
+  {
+    "id": "heart-atrium-b",
+    "organ": "heart",
+    "title": "Left atrium example B",
+    "source": "heart_case_la_023_slice_56.npz",
+    "summary": "The expert reference label outlines the left atrium. This is normal anatomy, not a lesion.",
+    "where": "The outlined left atrium sits in the middle part of the displayed image, near the center.",
+    "nerdy": "256 × 256 pixels · 1 MRI, z-score normalized channel · 919 labeled pixels (1.4%) · held-out patient la_023, slice 56.",
+    "has_tumor": false,
+    "source_dataset": "MSD Task02 Heart",
+    "license": "CC-BY-SA 4.0, Medical Segmentation Decathlon (medicaldecathlon.com)",
+    "label_semantics": "Expert dataset reference mask; not an AI prediction.",
+    "images": {
+      "scan": "/demos/heart/atrium-b/scan.png",
+      "label": "/demos/heart/atrium-b/label.png",
+      "overlay": "/demos/heart/atrium-b/overlay.png"
+    },
+    "sample_file": "/demos/heart/atrium-b/heart_case_la_023_slice_56.npz"
+  }
+]
