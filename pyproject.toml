@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Medical image tumor segmentation: brain MRI (BraTS), kidney / liver / lung CT"
 readme = "README.md"
 license = { text = "Apache-2.0" }
-requires-python = ">=3.10,<3.13"
+requires-python = ">=3.10,<3.14"
 dependencies = [
   "torch",
   "torchvision",

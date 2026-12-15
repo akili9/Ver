@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -21,6 +21,9 @@ from neuro.data.dataset import (
 from neuro.data.volumes import NIFTI_SUFFIXES
 from neuro.inference import SegmentationService, ServiceRegistry
 from neuro.organs import DEFAULT_ORGAN, ORGANS
+
+from api.auth import UserOut, current_user
+from api.auth import router as auth_router
 
 ROOT = project_root()
 registry = ServiceRegistry()
@@ -65,6 +68,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth_router)
+
 
 class HealthResponse(BaseModel):
     status: str
@@ -107,7 +112,16 @@ class PredictResponse(BaseModel):
 
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
-    loaded = {key: bool(registry.get(key).meta.get("loaded")) for key in ORGANS}
+    loaded: dict[str, bool] = {}
+    for key in ORGANS:
+        svc = registry.get(key)
+        # Pick up checkpoints added after startup (e.g. newly trained liver/lung weights)
+        if not svc.meta.get("loaded") and svc.checkpoint_path.is_file():
+            try:
+                svc.load()
+            except Exception as exc:  # corrupt/incompatible file: report as not loaded
+                print(f"Warning: could not load {key} model: {exc}")
+        loaded[key] = bool(svc.meta.get("loaded"))
     return HealthResponse(
         status="ok",
         model_loaded=loaded[DEFAULT_ORGAN],
@@ -162,6 +176,7 @@ async def predict(
     file: UploadFile = File(..., description="Scan slice or volume for the chosen organ"),
     organ: str = Form(DEFAULT_ORGAN, description=f"One of: {', '.join(ORGANS)}"),
     slice_index: int | None = Form(None, description="Axial slice for NIfTI volumes"),
+    _user: UserOut = Depends(current_user),
 ) -> PredictResponse:
     if not file.filename:
         raise HTTPException(status_code=400, detail="Missing filename")
@@ -215,6 +230,7 @@ def predict_path(
     path: str = Query(..., description="Server-local path to a scan file"),
     organ: str = Query(DEFAULT_ORGAN),
     slice_index: int | None = Query(None),
+    _user: UserOut = Depends(current_user),
 ) -> PredictResponse:
     """Predict from a server-local file path (dev convenience)."""
     p = Path(path)
