@@ -1,7 +1,7 @@
 [project]
 name = "neuro"
 version = "0.1.0"
-description = "Medical image analysis for brain tumor segmentation on BraTS MRI"
+description = "Medical image tumor segmentation: brain MRI (BraTS), kidney / liver / lung CT"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10,<3.13"
@@ -22,6 +22,7 @@ dependencies = [
   "uvicorn[standard]",
   "python-multipart",
   "pydantic>=2",
+  "nibabel>=5.4.2",
 ]
 
 [project.optional-dependencies]

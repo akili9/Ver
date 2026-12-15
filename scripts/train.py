@@ -1,4 +1,8 @@
-""" Train a 2D U-Net on BraTS HDF5 slices."""
+"""Train a 2D U-Net for one organ (brain MRI, or kidney / liver / lung CT).
+
+  python scripts/train.py                 # brain (BraTS)
+  python scripts/train.py --organ liver   # needs scripts/prepare_volumes.py first
+"""
 
 from __future__ import annotations
 
@@ -8,7 +12,6 @@ import sys
 from pathlib import Path
 
 import torch
-import torch.nn.functional as F
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
@@ -16,18 +19,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from neuro.config import load_config
-from neuro.data import BraTSHDF5Dataset
+from neuro.data import build_dataset
 from neuro.metrics import dice_mean
-from neuro.models import build_model
+from neuro.models import build_loss, build_model
+from neuro.organs import ORGANS, get_organ
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument(
-        "--config",
-        type=Path,
-        default=ROOT / "configs" / "brats2d_unet.yaml",
-    )
+    p.add_argument("--organ", choices=list(ORGANS), default="brain")
+    p.add_argument("--config", type=Path, default=None, help="Defaults to the organ's config")
     p.add_argument("--epochs", type=int, default=None)
     p.add_argument("--max-patients", type=int, default=None)
     p.add_argument("--device", type=str, default=None)
@@ -36,7 +37,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    cfg = load_config(args.config)
+    cfg = load_config(args.config or get_organ(args.organ).config_path)
     if args.epochs is not None:
         cfg["train"]["epochs"] = args.epochs
     if args.max_patients is not None:
@@ -52,24 +53,9 @@ def main() -> int:
     torch.manual_seed(int(cfg.get("seed", 42)))
 
     data_root = ROOT / cfg["data"]["root"]
-    train_ds = BraTSHDF5Dataset(
-        data_root,
-        split="train",
-        val_fraction=float(cfg["data"]["val_fraction"]),
-        seed=int(cfg.get("seed", 42)),
-        max_patients=cfg["data"].get("max_patients"),
-        image_size=int(cfg["data"]["image_size"]),
-        metadata_csv=cfg["data"].get("metadata"),
-    )
-    val_ds = BraTSHDF5Dataset(
-        data_root,
-        split="val",
-        val_fraction=float(cfg["data"]["val_fraction"]),
-        seed=int(cfg.get("seed", 42)),
-        max_patients=cfg["data"].get("max_patients"),
-        image_size=int(cfg["data"]["image_size"]),
-        metadata_csv=cfg["data"].get("metadata"),
-    )
+    train_ds = build_dataset(cfg, "train", data_root)
+    val_ds = build_dataset(cfg, "val", data_root)
+    print(f"organ={cfg.get('organ', 'brain')} train={len(train_ds)} val={len(val_ds)} slices")
 
     train_loader = DataLoader(
         train_ds,
@@ -91,6 +77,7 @@ def main() -> int:
         weight_decay=float(cfg["train"]["weight_decay"]),
     )
     num_classes = int(cfg["data"]["num_classes"])
+    loss_fn = build_loss(cfg)
     ckpt_dir = ROOT / cfg["train"]["checkpoint_dir"]
     ckpt_dir.mkdir(parents=True, exist_ok=True)
 
@@ -106,7 +93,7 @@ def main() -> int:
             images = batch["image"].to(device)
             masks = batch["mask"].to(device)
             logits = model(images)
-            loss = F.cross_entropy(logits, masks)
+            loss = loss_fn(logits, masks)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()
@@ -123,7 +110,7 @@ def main() -> int:
                 images = batch["image"].to(device)
                 masks = batch["mask"].to(device)
                 logits = model(images)
-                loss = F.cross_entropy(logits, masks)
+                loss = loss_fn(logits, masks)
                 pred = logits.argmax(dim=1)
                 val_loss += float(loss.item())
                 val_dice += float(dice_mean(pred, masks, num_classes).item())

@@ -1,0 +1,42 @@
+organ: liver
+seed: 42
+device: cpu  # set to cuda when a GPU is available
+
+# Raw MSD Task03 Liver volumes → per-slice .npz via scripts/prepare_volumes.py --organ liver
+prepare:
+  raw_root: data/liver/raw  # http://medicaldecathlon.com (Task03_Liver)
+  ct_window: [-100, 200]  # Hounsfield units, clipped then scaled to [0, 1]
+  store_size: 256  # slices are resized once here to keep disk use small
+  # Keep every slice containing labels, plus this fraction of empty slices
+  background_keep: 0.1
+
+data:
+  format: slices_npz
+  root: data/liver/slices
+  max_patients: 8  # null = all cases
+  val_fraction: 0.2
+  image_size: 128
+  num_workers: 0
+  # MSD Task03 labels: 0 bg, 1 liver, 2 tumor
+  num_classes: 3
+
+model:
+  name: unet2d
+  in_channels: 1  # single CT series
+  out_channels: 3
+  channels: [16, 32, 64, 128]
+  strides: [2, 2, 2]
+
+train:
+  epochs: 5
+  batch_size: 8
+  lr: 1.0e-3
+  weight_decay: 1.0e-5
+  amp: false
+  # Tumors are a tiny fraction of a CT slice; Dice+CE copes with that imbalance
+  loss: dice_ce
+  checkpoint_dir: checkpoints/liver
+  log_every: 20
+
+eval:
+  batch_size: 8

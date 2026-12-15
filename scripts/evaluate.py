@@ -1,4 +1,4 @@
-"""Evaluate a checkpoint on the BraTS HDF5 val split."""
+"""Evaluate an organ checkpoint on its patient-level val split."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 import torch
-import torch.nn.functional as F
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
@@ -16,22 +15,26 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from neuro.config import load_config
-from neuro.data import BraTSHDF5Dataset
+from neuro.data import build_dataset
 from neuro.metrics import dice_mean, dice_per_class
-from neuro.models import build_model
+from neuro.models import build_loss, build_model
+from neuro.organs import ORGANS, get_organ
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--config", type=Path, default=ROOT / "configs" / "brats2d_unet.yaml")
-    p.add_argument("--checkpoint", type=Path, default=ROOT / "checkpoints" / "best.pt")
+    p.add_argument("--organ", choices=list(ORGANS), default="brain")
+    p.add_argument("--config", type=Path, default=None, help="Defaults to the organ's config")
+    p.add_argument("--checkpoint", type=Path, default=None, help="Defaults to <checkpoint_dir>/best.pt")
     p.add_argument("--device", type=str, default=None)
     return p.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    cfg = load_config(args.config)
+    cfg = load_config(args.config or get_organ(args.organ).config_path)
+    ckpt_dir = ROOT / cfg["train"]["checkpoint_dir"]
+    args.checkpoint = args.checkpoint or ckpt_dir / "best.pt"
     if args.device:
         cfg["device"] = args.device
 
@@ -53,14 +56,7 @@ def main() -> int:
     model.eval()
 
     data_root = ROOT / cfg["data"]["root"]
-    val_ds = BraTSHDF5Dataset(
-        data_root,
-        split="val",
-        val_fraction=float(cfg["data"]["val_fraction"]),
-        seed=int(cfg.get("seed", 42)),
-        max_patients=cfg["data"].get("max_patients"),
-        image_size=int(cfg["data"]["image_size"]),
-    )
+    val_ds = build_dataset(cfg, "val", data_root)
     loader = DataLoader(
         val_ds,
         batch_size=int(cfg["eval"]["batch_size"]),
@@ -68,6 +64,7 @@ def main() -> int:
         num_workers=0,
     )
     num_classes = int(cfg["data"]["num_classes"])
+    loss_fn = build_loss(cfg)
 
     total_loss = 0.0
     total_dice = 0.0
@@ -78,7 +75,7 @@ def main() -> int:
             images = batch["image"].to(device)
             masks = batch["mask"].to(device)
             logits = model(images)
-            loss = F.cross_entropy(logits, masks)
+            loss = loss_fn(logits, masks)
             pred = logits.argmax(dim=1)
             dpc = dice_per_class(pred, masks, num_classes)
             total_loss += float(loss.item())
@@ -87,6 +84,7 @@ def main() -> int:
             n += 1
 
     summary = {
+        "organ": cfg.get("organ", "brain"),
         "checkpoint": str(args.checkpoint),
         "num_batches": n,
         "val_loss": total_loss / max(n, 1),
@@ -95,7 +93,7 @@ def main() -> int:
             (class_dice_sum / max(n, 1)).tolist() if class_dice_sum is not None else []
         ),
     }
-    out = ROOT / "checkpoints" / "eval_summary.json"
+    out = ckpt_dir / "eval_summary.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary, indent=2))

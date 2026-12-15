@@ -5,15 +5,52 @@ type Health = {
   status: string
   model_loaded: boolean
   device: string
+  models_loaded?: Record<string, boolean>
 }
+
+type OrganClass = {
+  id: number
+  name: string
+  color: string
+  finding: boolean
+}
+
+type Organ = {
+  key: string
+  display_name: string
+  modality: string
+  dataset: string
+  upload_formats: string[]
+  classes: OrganClass[]
+}
+
+/** Used until /organs answers (or if the API is offline). */
+const FALLBACK_ORGANS: Organ[] = [
+  {
+    key: 'brain',
+    display_name: 'Brain',
+    modality: 'MR',
+    dataset: 'BraTS 2020',
+    upload_formats: ['.h5', '.hdf5', '.dcm', '.dicom'],
+    classes: [
+      { id: 1, name: 'Necrotic / non-enhancing core', color: '#b43c3c', finding: true },
+      { id: 2, name: 'Edema', color: '#3c8c64', finding: true },
+      { id: 3, name: 'Enhancing tumor', color: '#dcb43c', finding: true },
+    ],
+  },
+]
+
+const MODALITY_LABEL: Record<string, string> = { MR: 'MRI', CT: 'CT' }
 
 type PredictResponse = {
   source: string
+  organ?: string
   dataset: string
   organism: string
   organism_basis: string
   image_size: number[]
   class_pixel_counts: Record<string, number>
+  finding_pixel_count?: number
   has_ground_truth: boolean
   gt_class_pixel_counts?: Record<string, number> | null
   image_png_base64: string
@@ -84,7 +121,6 @@ const DEMO_CASES: DemoCase[] = [
 ]
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '/api'
-const ACCEPTED_EXTENSIONS = ['.h5', '.hdf5', '.dcm', '.dicom'] as const
 
 async function apiErrorMessage(response: Response): Promise<string> {
   const body = await response.text()
@@ -105,19 +141,21 @@ function b64Src(b64: string) {
   return `data:image/png;base64,${b64}`
 }
 
-function tumorPixelCount(counts: Record<string, number>): number {
-  return Object.entries(counts).reduce((sum, [cls, n]) => {
+/** Pixels in "finding" classes (tumor, cyst…), not the normal organ outline. */
+function tumorPixelCount(result: PredictResponse): number {
+  if (typeof result.finding_pixel_count === 'number') return result.finding_pixel_count
+  return Object.entries(result.class_pixel_counts).reduce((sum, [cls, n]) => {
     if (cls === '0') return sum
     return sum + n
   }, 0)
 }
 
-function verdictFromCounts(counts: Record<string, number>): {
+function verdictFromResult(result: PredictResponse): {
   found: boolean
   headline: string
   detail: string
 } {
-  const tumorPx = tumorPixelCount(counts)
+  const tumorPx = tumorPixelCount(result)
   if (tumorPx >= TUMOR_PIXEL_THRESHOLD) {
     return {
       found: true,
@@ -144,6 +182,26 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<PredictResponse | null>(null)
   const [demoCase, setDemoCase] = useState<DemoCase | null>(null)
+  const [organs, setOrgans] = useState<Organ[]>(FALLBACK_ORGANS)
+  const [organKey, setOrganKey] = useState('brain')
+  const organ = organs.find((o) => o.key === organKey) ?? organs[0]
+  const organName = organ.display_name.toLowerCase()
+  const scanLabel = `${organName} ${MODALITY_LABEL[organ.modality] ?? organ.modality}`
+  const organReady = health?.models_loaded
+    ? Boolean(health.models_loaded[organ.key])
+    : Boolean(health?.model_loaded && organ.key === 'brain')
+
+  useEffect(() => {
+    if (apiStatus !== 'ready') return
+    fetch(`${API_BASE}/organs`)
+      .then((r) => (r.ok ? (r.json() as Promise<Organ[]>) : null))
+      .then((list) => {
+        if (list && list.length > 0) setOrgans(list)
+      })
+      .catch(() => {
+        // Older API without /organs: stay on the brain-only fallback.
+      })
+  }, [apiStatus])
 
   useEffect(() => {
     let cancelled = false
@@ -182,7 +240,7 @@ export default function App() {
   const verdict = useMemo(
     () =>
       result
-        ? verdictFromCounts(result.class_pixel_counts)
+        ? verdictFromResult(result)
         : demoCase
           ? {
               found: demoCase.has_tumor,
@@ -203,13 +261,15 @@ export default function App() {
       return
     }
     const lower = next.name.toLowerCase()
-    if (!ACCEPTED_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
-      setError('Unsupported file. Choose a BraTS HDF5 slice (.h5/.hdf5) or one research DICOM image (.dcm/.dicom).')
+    if (!organ.upload_formats.some((extension) => lower.endsWith(extension))) {
+      setError(
+        `Unsupported file for the ${organ.display_name.toLowerCase()} model. Choose one of: ${organ.upload_formats.join(', ')}.`,
+      )
       setFile(null)
       return
     }
     setFile(next)
-  }, [])
+  }, [organ])
 
   const runPredict = useCallback(async () => {
     if (!file) return
@@ -219,6 +279,7 @@ export default function App() {
     try {
       const body = new FormData()
       body.append('file', file)
+      body.append('organ', organ.key)
       const res = await fetch(`${API_BASE}/predict`, {
         method: 'POST',
         body,
@@ -238,7 +299,7 @@ export default function App() {
     } finally {
       setBusy(false)
     }
-  }, [file])
+  }, [file, organ.key])
 
   const downloadSummary = useCallback(() => {
     if (!result && !demoCase) return
@@ -249,12 +310,13 @@ export default function App() {
     const details = result
       ? [
           `Source: ${result.source}`,
+          `Organ: ${organ.display_name}`,
           `Format: ${result.source_format ?? 'BraTS HDF5'}`,
           `Dataset: ${result.dataset}`,
           `Image size: ${result.image_size.join(' × ')}`,
-          `Highlighted pixels: ${tumorPixelCount(result.class_pixel_counts)}`,
+          `Highlighted pixels: ${tumorPixelCount(result)}`,
           result.metadata && Object.keys(result.metadata).length > 0
-            ? `DICOM metadata: ${Object.entries(result.metadata).map(([key, value]) => `${key}=${value}`).join(', ')}`
+            ? `Scan metadata: ${Object.entries(result.metadata).map(([key, value]) => `${key}=${value}`).join(', ')}`
             : '',
         ].filter(Boolean)
       : [`Sample: ${demoCase?.source}`, `Dataset reference: ${demoCase?.summary}`]
@@ -274,7 +336,7 @@ export default function App() {
     link.download = 'neuro-review-summary.txt'
     link.click()
     URL.revokeObjectURL(url)
-  }, [demoCase, result, verdict])
+  }, [demoCase, organ, result, verdict])
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
@@ -285,10 +347,10 @@ export default function App() {
   const statusText = useMemo(() => {
     if (apiStatus === 'checking') return 'Waking API\u2026 free tier can take a minute'
     if (!health) return 'API still waking\u2026 retrying automatically'
-    return health.model_loaded
-      ? 'Ready to check scans'
-      : 'Service is up, but the AI brain isn\u2019t loaded yet'
-  }, [apiStatus, health])
+    return organReady
+      ? `Ready to check ${organName} scans`
+      : `Service is up, but no ${organName} model is trained yet`
+  }, [apiStatus, health, organName, organReady])
 
   return (
     <div className="shell">
@@ -298,8 +360,8 @@ export default function App() {
           Neuro <span className="mark">AI</span>
         </h1>
         <p className="tagline">
-          Drop in a brain MRI scan. We\u2019ll check it for a possible tumor and
-          give you a plain-English answer.
+          Pick an organ, drop in a scan. We’ll check it for a possible tumor
+          and give you a plain-English answer.
         </p>
       </header>
 
@@ -308,7 +370,7 @@ export default function App() {
         <span className="pill">
           <span
             className={`dot ${
-              apiStatus === 'ready' && health?.model_loaded
+              apiStatus === 'ready' && organReady
                 ? ''
                 : apiStatus === 'checking'
                   ? 'warn'
@@ -332,6 +394,29 @@ export default function App() {
       </div>
 
       <section className="workspace">
+        {/* ---------- Organ picker ---------- */}
+        <div className="demo-buttons organ-picker" role="radiogroup" aria-label="Organ to check">
+          {organs.map((o) => (
+            <button
+              type="button"
+              role="radio"
+              aria-checked={o.key === organ.key}
+              key={o.key}
+              className={`demo-button${o.key === organ.key ? ' selected' : ''}`}
+              onClick={() => {
+                if (o.key === organ.key) return
+                setOrganKey(o.key)
+                setFile(null)
+                setResult(null)
+                setDemoCase(null)
+                setError(null)
+              }}
+            >
+              {o.display_name} · {MODALITY_LABEL[o.modality] ?? o.modality}
+            </button>
+          ))}
+        </div>
+
         {/* ---------- Upload ---------- */}
         <div
           className={`upload-zone${drag ? ' drag' : ''}`}
@@ -344,13 +429,16 @@ export default function App() {
         >
           <input
             type="file"
-            accept=".h5,.hdf5,.dcm,.dicom,application/x-hdf5,application/dicom"
+            accept={organ.upload_formats.join(',')}
             onChange={(e) => onFiles(e.target.files)}
-            aria-label="Upload a brain scan file"
+            aria-label={`Upload a ${scanLabel} file`}
           />
           <div className="upload-copy">
-            <strong>Drop a brain scan here</strong>
-            <span>BraTS HDF5 or one research DICOM image \u00b7 .h5, .hdf5, .dcm</span>
+            <strong>Drop a {scanLabel} scan here</strong>
+            <span>
+              {organ.dataset} · {organ.upload_formats.join(', ')}
+              {organ.modality === 'CT' ? ' \u00b7 whole NIfTI volumes are scanned slice by slice' : ''}
+            </span>
           </div>
         </div>
 
@@ -359,7 +447,7 @@ export default function App() {
           <button
             type="button"
             className="btn primary primary-pulse"
-            disabled={!file || busy || !health?.model_loaded}
+            disabled={!file || busy || !organReady}
             onClick={() => void runPredict()}
           >
             {busy ? 'Checking the scan\u2026' : 'Check for a tumor'}
@@ -387,7 +475,8 @@ export default function App() {
           ) : null}
         </div>
 
-        {/* ---------- Demo picker ---------- */}
+        {/* ---------- Demo picker (BraTS samples, brain only) ---------- */}
+        {organ.key === 'brain' ? (
         <section className="demo-picker" aria-labelledby="demo-heading">
           <div className="demo-header">
             <div>
@@ -415,6 +504,7 @@ export default function App() {
             ))}
           </div>
         </section>
+        ) : null}
 
         {error ? <p className="error">{error}</p> : null}
 
@@ -436,7 +526,7 @@ export default function App() {
               <p className="verdict-detail">{verdict.detail}</p>
               {result ? (
                 <p className="provenance">
-                  {result.source_format ?? 'BraTS HDF5'} \u00b7 {result.dataset}.
+                  {result.source_format ?? 'BraTS HDF5'} · {result.dataset}.
                   {' '}{result.organism_basis}.
                 </p>
               ) : null}
@@ -447,7 +537,7 @@ export default function App() {
                 <div className="metric">
                   <span>Highlighted area</span>
                   <strong>
-                    {((tumorPixelCount(result.class_pixel_counts) /
+                    {((tumorPixelCount(result) /
                       (result.image_size[0] * result.image_size[1])) *
                       100).toFixed(1)}%
                   </strong>
@@ -458,7 +548,15 @@ export default function App() {
                   <strong>{verdict.found ? 'Needs review' : 'No region marked'}</strong>
                   <small>AI estimate, not a diagnosis</small>
                 </div>
-                {result.metadata && Object.keys(result.metadata).length > 0 ? (
+                {result.metadata?.slice_index ? (
+                  <div className="metric">
+                    <span>Slice shown</span>
+                    <strong>
+                      {Number(result.metadata.slice_index) + 1} / {result.metadata.num_slices}
+                    </strong>
+                    <small>{result.metadata.slice_selection}</small>
+                  </div>
+                ) : result.metadata && Object.keys(result.metadata).length > 0 ? (
                   <div className="metric">
                     <span>Image source</span>
                     <strong>{result.metadata.modality ?? 'DICOM'}</strong>
@@ -481,13 +579,13 @@ export default function App() {
               </div>
             ) : null}
 
-            <h2 className="panel-title">What you\u2019re looking at</h2>
+            <h2 className="panel-title">What you’re looking at</h2>
             <div className="gallery">
               <figure className="frame">
-                <figcaption>The brain scan</figcaption>
+                <figcaption>The {organName} scan</figcaption>
                 <img
                   src={demoCase ? demoCase.images.scan : b64Src(result!.image_png_base64)}
-                  alt="The original brain scan"
+                  alt={`The original ${scanLabel} scan`}
                 />
               </figure>
               <figure className="frame">
@@ -503,10 +601,20 @@ export default function App() {
                 <figcaption>Scan with findings marked</figcaption>
                 <img
                   src={demoCase ? demoCase.images.overlay : b64Src(result!.overlay_png_base64)}
-                  alt={demoCase ? 'Brain scan overlaid with the expert reference label' : 'Brain scan with possible tumor areas highlighted'}
+                  alt={demoCase ? 'Brain scan overlaid with the expert reference label' : `${organ.display_name} scan with possible tumor areas highlighted`}
                 />
               </figure>
             </div>
+
+            <ul className="legend" aria-label="Color key">
+              {organ.classes.map((c) => (
+                <li key={c.id}>
+                  <span className="swatch" style={{ background: c.color }} />
+                  {c.name}
+                  {c.finding ? '' : ' (normal organ outline)'}
+                </li>
+              ))}
+            </ul>
 
             <p className="note">
               {demoCase
