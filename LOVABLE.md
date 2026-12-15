@@ -124,6 +124,71 @@ After processing, show a review viewer with:
 - Clinician actions: Confirm finding, Mark for follow-up, Dismiss draft, Add note, Export review
 - Persistent disclaimer: “AI-generated draft for clinician review. Not a diagnosis.”
 
+After the analysis is complete, provide a prominent **“Generate report”** action that opens a formal report view. The report should follow the structure and calm, document-like hierarchy of the supplied neurological/neurosurgical sample report in `data/Neurological-and-neurosurgical-sample-report-1.pdf`. Treat that PDF as a layout and information-architecture reference, not as text to copy verbatim and not as a diagnostic template for unsupported claims.
+
+### 5a. Analysis report — `/cases/:caseId/report`
+
+Create a polished report page that can be viewed in the app, printed, or exported as PDF. It should feel like a specialist review document rather than a dashboard card. Keep the report readable on screen and A4/Letter-friendly when printed.
+
+Use this report order:
+
+1. **Report heading and metadata**
+   - “AI-assisted imaging review report”
+   - Report date and time
+   - Case ID / study ID
+   - Referring clinician and organization, when available
+   - Patient identifier or pseudonym, age/sex if provided, and species only when the workspace is configured for veterinary use
+   - Organ scanned and modality: Brain/MRI, Kidney/CT, Liver/CT, or Lung/CT
+   - Study type, source format, and requested service/priority
+   - Model name/version and analysis timestamp
+
+2. **Relevant clinical history, clinical findings and diagnostic test results**
+   - A clearly labeled editable section for the referring team’s history and context
+   - If no context was supplied, show “No clinical history provided” rather than inventing details
+   - Keep clinical history visually separate from AI-generated content
+
+3. **Report**
+   - A short opening sentence acknowledging the submitted study and patient/case identifier
+   - A concise summary of the analyzed study, including organ, modality, number of images/slices reviewed, and whether the model completed successfully
+
+4. **Main findings**
+   - A narrative findings section generated from the structured analysis data, with an editable text area for clinician revision
+   - A compact findings table showing finding class, location/region, estimated size or pixel/area measurement where available, and review status
+   - Use careful language such as “The model marked…”, “The overlay shows…”, and “This region requires clinician review.”
+   - Never transform a segmentation into a definitive diagnosis, stage, prognosis, or treatment recommendation
+   - If no finding is detected, say that no suspicious region was detected by the model in the analyzed images and explicitly note that this does not exclude disease or replace full clinical review
+
+5. **Conclusion & recommendations**
+   - Show a concise AI draft conclusion based only on available analysis data
+   - Include clinician-editable recommendations such as “Correlate with the complete study and clinical findings” and “Consider specialist review” when appropriate
+   - Provide clear actions: Edit report, Confirm clinician review, Request second review, Export PDF
+   - Use a visible label: “Draft generated with AI — clinician verification required”
+   - Do not invent treatment plans or urgent-care instructions; any clinician-authored recommendation must be distinguishable from model output
+
+6. **Figures and annotated images**
+   - Include the original scan, segmentation overlay, and mask as numbered figures (for example, “Figure 1 — Axial CT with model overlay”)
+   - Support side-by-side and stacked layouts depending on viewport width
+   - Preserve the viewer legend and organ-specific class colors in every figure
+   - Add a short editable caption and optional location/sequence label for each figure
+   - Include the slice index or image identifier so every statement can be traced back to the image
+
+7. **Report footer and provenance**
+   - Report status: Draft, Clinician reviewed, or Final
+   - Reviewer name, role, and sign-off timestamp
+   - Model version, dataset/provenance, input file identifier, and export timestamp
+   - A concise disclaimer: “This report contains an AI-generated imaging review draft. It is not a diagnosis and must be verified by a qualified clinician in the context of the complete study and patient history.”
+   - Add page numbers and a restrained Neuro footer in exported/print layouts
+
+Report interactions:
+
+- Add a report preview mode and an edit mode; edits must be clearly marked as clinician-authored
+- Autosave report edits with a visible save state
+- Keep a revision history showing who changed the report, what changed, and when
+- Export a clean PDF with the same section order, figures, captions, metadata, and disclaimer
+- Print CSS should hide application navigation, controls, and editing affordances while preserving the report header, content, figures, and footer
+- Include loading, generation failure, missing-data, unsaved-changes, and export-success states
+- Add the generated report event to the Audit Trail, including report version and actor
+
 ### 6. Cases — `/cases`
 
 Create a searchable/filterable case library with table and card views. Filters should include organ, modality, status, reviewer, and date. Include a case detail route/modal with the scan summary, overlay preview, notes, decision history, and export action.
