@@ -176,7 +176,7 @@ full clinical DICOM-series workflow: it does not yet reconstruct a study,
 identify all MRI sequences, or provide a 3D volume measurement. The result is
 an AI draft for clinician review, not a diagnosis.
 
-### Other organs: kidney, liver, lung
+### Other organs: kidney, liver, lung, heart
 
 The same pipeline runs for more than one organ. Each organ gets its **own** model,
 because a network trained on 4-channel brain MRI can't read a single-channel abdominal CT.
@@ -189,9 +189,10 @@ upload formats) plus one YAML config each.
 | Kidney | [KiTS23](https://github.com/neheller/kits23) | CT | kidney, tumor, cyst | `configs/kidney2d_unet.yaml` | `checkpoints/kidney/best.pt` |
 | Liver | [MSD Task03](http://medicaldecathlon.com) (LiTS) | CT | liver, tumor | `configs/liver2d_unet.yaml` | `checkpoints/liver/best.pt` |
 | Lung | [MSD Task06](http://medicaldecathlon.com) | CT | tumor | `configs/lung2d_unet.yaml` | `checkpoints/lung/best.pt` |
+| Heart | [MSD Task02](http://medicaldecathlon.com) | MRI | left atrium (anatomy, no lesion class) | `configs/heart2d_unet.yaml` | `checkpoints/heart/best.pt` |
 
 ```bash
-python scripts/download_organ_data.py --organ liver   # large: ~9–30 GB per dataset
+python scripts/download_organ_data.py --organ liver --cases 5   # sample; drop --cases for the full ~29 GB
 python scripts/prepare_volumes.py --organ liver       # NIfTI → windowed per-slice .npz
 python scripts/train.py --organ liver
 python scripts/evaluate.py --organ liver
@@ -201,14 +202,21 @@ To smoke-test without downloading anything, run
 `python scripts/make_synthetic_ct.py --organ liver`, then
 `prepare_volumes.py --organ liver --raw-root data/liver/synthetic`.
 
-CT slices are clipped to an organ-specific Hounsfield window (`prepare.ct_window`) and
-trained with Dice + cross-entropy, because tumors cover only a tiny fraction of each slice.
-The API takes an `organ` form field on `/predict` (default `brain`). CT organs accept
-`.nii`/`.nii.gz` volumes, prepared `.npz` slices, and single CT DICOM images. Uploading a
+CT slices are clipped to an organ-specific Hounsfield window (`prepare.ct_window`); heart MRI
+slices are z-scored instead. All are trained with Dice + cross-entropy, because the target
+is only a tiny fraction of each slice.
+The API takes an `organ` form field on `/predict` (default `brain`). Non-brain organs accept
+`.nii`/`.nii.gz` volumes, prepared `.npz` slices, and single DICOM images. Uploading a
 whole volume makes the model scan every axial slice and return the slice with the largest
 finding; pass `slice_index` to choose one yourself. `GET /organs` lists the organs and
 whether each has a trained model, and the UI's organ picker uses that list. The
-verdict counts only tumor/cyst pixels, not the normal kidney/liver outline.
+verdict counts only tumor/cyst pixels, not the normal kidney/liver outline; for heart it reports
+the outlined structure rather than a finding.
+
+Data sources: MSD tasks (CC-BY-SA 4.0) come from MONAI's S3 mirror
+(`msd-for-monai.s3-us-west-2.amazonaws.com`); KiTS23 images from Hugging Face
+(`neheller/KiTS-Challenge-Imaging`) and labels from `github.com/neheller/kits23`
+(CC-BY-NC-SA 4.0, **non-commercial**).
 
 ---
 

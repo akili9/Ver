@@ -150,11 +150,24 @@ function tumorPixelCount(result: PredictResponse): number {
   }, 0)
 }
 
-function verdictFromResult(result: PredictResponse): {
+function verdictFromResult(result: PredictResponse, organ: Organ): {
   found: boolean
   headline: string
   detail: string
 } {
+  if (!organ.classes.some((c) => c.finding)) {
+    // Anatomy-only model (heart): it outlines a structure, it does not flag lesions.
+    const outlined = Object.entries(result.class_pixel_counts).some(
+      ([cls, n]) => cls !== '0' && n > 0,
+    )
+    const names = organ.classes.map((c) => c.name.toLowerCase()).join(', ')
+    return {
+      found: false,
+      headline: outlined ? `Outlined the ${names}.` : `No ${names} found on this slice.`,
+      detail:
+        'This model segments normal anatomy, not disease. The outline is a measurement aid for clinician review, not a diagnosis.',
+    }
+  }
   const tumorPx = tumorPixelCount(result)
   if (tumorPx >= TUMOR_PIXEL_THRESHOLD) {
     return {
@@ -240,7 +253,7 @@ export default function App() {
   const verdict = useMemo(
     () =>
       result
-        ? verdictFromResult(result)
+        ? verdictFromResult(result, organ)
         : demoCase
           ? {
               found: demoCase.has_tumor,
@@ -248,7 +261,7 @@ export default function App() {
               detail: demoCase.summary,
             }
           : null,
-    [result, demoCase],
+    [result, demoCase, organ],
   )
 
   const onFiles = useCallback((list: FileList | null) => {
@@ -518,9 +531,11 @@ export default function App() {
               <p className="verdict-kicker">
                 {demoCase
                   ? 'Dataset reference label'
-                  : verdict.found
-                    ? 'Needs attention'
-                    : 'No region marked'}
+                  : !organ.classes.some((c) => c.finding)
+                    ? 'Anatomy outline'
+                    : verdict.found
+                      ? 'Needs attention'
+                      : 'No region marked'}
               </p>
               <h2 className="verdict-title">{verdict.headline}</h2>
               <p className="verdict-detail">{verdict.detail}</p>

@@ -114,6 +114,16 @@ ORGANS: dict[str, OrganSpec] = {
         classes=(OrganClass("Tumor", (220, 80, 60)),),
         upload_formats=(".nii", ".nii.gz", ".npz", ".dcm", ".dicom"),
     ),
+    # Anatomy-only: the label outlines a normal structure, there is no lesion class.
+    "heart": OrganSpec(
+        key="heart",
+        display_name="Heart",
+        modality="MR",
+        dataset="MSD Task02 Heart",
+        config="configs/heart2d_unet.yaml",
+        classes=(OrganClass("Left atrium", (200, 90, 140), finding=False),),
+        upload_formats=(".nii", ".nii.gz", ".npz", ".dcm", ".dicom"),
+    ),
 }
 
 DEFAULT_ORGAN = "brain"

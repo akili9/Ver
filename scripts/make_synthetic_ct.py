@@ -55,7 +55,7 @@ def main() -> int:
     import nibabel as nib
 
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--organ", required=True, choices=["kidney", "liver", "lung"])
+    p.add_argument("--organ", required=True, choices=["kidney", "liver", "lung"])  # CT organs only
     p.add_argument("--cases", type=int, default=6)
     p.add_argument("--size", type=int, default=96)
     p.add_argument("--depth", type=int, default=24)

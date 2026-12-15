@@ -1,4 +1,4 @@
-"""Convert KiTS23 / MSD NIfTI volumes into per-slice .npz files for 2D training.
+"""Convert KiTS23 / MSD NIfTI volumes (CT or MRI) into per-slice .npz files for 2D training.
 
 Examples:
   python scripts/prepare_volumes.py --organ liver
@@ -19,7 +19,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from neuro.config import load_config
-from neuro.data.volumes import axial_slice, ct_window, find_volume_pairs, load_nifti_canonical
+from neuro.data.volumes import (
+    axial_slice,
+    find_volume_pairs,
+    load_nifti_canonical,
+    normalize_slice,
+    prepare_window,
+)
 from neuro.organs import ORGANS, get_organ
 
 
@@ -45,7 +51,7 @@ def main() -> int:
     prep = cfg["prepare"]
     raw_root = args.raw_root or ROOT / prep["raw_root"]
     out_dir = args.out or ROOT / cfg["data"]["root"]
-    window = tuple(float(v) for v in prep["ct_window"])
+    window = prepare_window(prep)  # None → MRI z-score
     store_size = int(prep.get("store_size", 256))
     bg_keep = float(prep.get("background_keep", 0.1))
     num_classes = int(cfg["data"]["num_classes"])
@@ -76,7 +82,7 @@ def main() -> int:
             has_label = bool(mask.any())
             if not has_label and rng.random() >= bg_keep:
                 continue
-            img = ct_window(axial_slice(image, k), window)
+            img = normalize_slice(axial_slice(image, k), window)
             img, msk = resize_pair(img, mask, store_size)
             np.savez_compressed(
                 out_dir / f"case_{case_id}_slice_{k}.npz",

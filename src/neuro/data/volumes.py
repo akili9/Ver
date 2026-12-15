@@ -44,8 +44,14 @@ def zscore(image: np.ndarray) -> np.ndarray:
 
 
 def normalize_slice(pixels: np.ndarray, window: tuple[float, float] | None) -> np.ndarray:
-    """Organ-aware intensity normalization for one 2D slice."""
+    """Organ-aware intensity normalization for one 2D slice: CT window, else z-score."""
     return ct_window(pixels, window) if window is not None else zscore(pixels)
+
+
+def prepare_window(prepare_cfg: dict) -> tuple[float, float] | None:
+    """``prepare.ct_window`` as floats, or None for MRI organs (z-score)."""
+    window = prepare_cfg.get("ct_window")
+    return (float(window[0]), float(window[1])) if window else None
 
 
 def load_nifti_canonical(path: Path) -> np.ndarray:

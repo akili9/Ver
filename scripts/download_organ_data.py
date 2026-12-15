@@ -1,5 +1,6 @@
-"""Download public CT datasets for the kidney, liver and lung models.
+"""Download public datasets for the kidney, liver, lung and heart models.
 
+  heart  → Medical Segmentation Decathlon Task02_Heart (~435 MB tar, 20 MRIs)
   liver  → Medical Segmentation Decathlon Task03_Liver (~29 GB tar, 131 CTs)
   lung   → Medical Segmentation Decathlon Task06_Lung  (~9 GB tar, 63 CTs)
   kidney → KiTS23 (~30 GB, 489 CTs)
@@ -34,7 +35,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from neuro.config import load_config
 from neuro.organs import get_organ
 
-MSD_TASKS = {"liver": "Task03_Liver", "lung": "Task06_Lung"}
+MSD_TASKS = {"heart": "Task02_Heart", "liver": "Task03_Liver", "lung": "Task06_Lung"}
 KITS_IMAGE_URL = (
     "https://huggingface.co/datasets/neheller/KiTS-Challenge-Imaging/resolve/main/images/"
     "case_{n:05d}.nii.gz"
@@ -222,7 +223,7 @@ def download_kits(dest: Path) -> None:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("--organ", required=True, choices=["kidney", "liver", "lung"])
+    p.add_argument("--organ", required=True, choices=["kidney", "liver", "lung", "heart"])
     p.add_argument("--cases", type=int, default=None, help="Fetch only N cases (sample mode)")
     args = p.parse_args()
 

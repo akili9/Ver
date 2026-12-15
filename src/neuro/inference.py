@@ -20,10 +20,11 @@ from neuro.data.dataset import (
 )
 from neuro.data.volumes import (
     axial_slice,
-    ct_window,
     fit_channels,
     load_nifti_canonical,
     load_npz_slice,
+    normalize_slice,
+    prepare_window,
 )
 from neuro.models import build_model
 from neuro.organs import ORGANS, OrganSpec, get_organ
@@ -159,9 +160,10 @@ class SegmentationService:
             "rows": str(getattr(dataset, "Rows", pixels.shape[0])),
             "columns": str(getattr(dataset, "Columns", pixels.shape[1])),
         }
-        if self.organ.modality == "CT":
-            # Rescale slope/intercept above already map CT pixels to Hounsfield units.
-            tensor, rgb = self._ct_tensor(ct_window(pixels, self.ct_window))
+        if self.cfg["data"].get("format") == "slices_npz":
+            # Single-series organs (CT, heart MRI). For CT, the rescale slope and
+            # intercept above already map pixels to Hounsfield units.
+            tensor, rgb = self._ct_tensor(self._normalize(pixels))
             return tensor, rgb, metadata
 
         image = pixels[None, ...]
@@ -180,27 +182,33 @@ class SegmentationService:
         rgb = np.stack([(vis / denom * 255.0).astype(np.uint8)] * 3, axis=-1)
         return torch.from_numpy(image.copy()).float(), rgb, metadata
 
-    # ---- CT organs (kidney / liver / lung) -------------------------------------
+    # ---- NIfTI-trained organs (kidney / liver / lung CT, heart MRI) ------------
 
     @property
     def in_channels(self) -> int:
         return int(self.cfg["model"].get("in_channels", 1))
 
     @property
-    def ct_window(self) -> tuple[float, float]:
-        lo, hi = self.cfg.get("prepare", {}).get("ct_window", (-1000.0, 1000.0))
-        return float(lo), float(hi)
+    def window(self) -> tuple[float, float] | None:
+        """CT window in HU, or None for MRI organs (z-score)."""
+        return prepare_window(self.cfg.get("prepare", {}))
 
-    def _ct_tensor(self, windowed: np.ndarray) -> tuple[torch.Tensor, np.ndarray]:
-        """Windowed 2D slice in [0,1] → (model tensor, display RGB)."""
+    def _normalize(self, pixels: np.ndarray) -> np.ndarray:
+        return normalize_slice(pixels, self.window)
+
+    def _ct_tensor(self, normalized: np.ndarray) -> tuple[torch.Tensor, np.ndarray]:
+        """Normalized 2D slice → (model tensor, display RGB)."""
         size = int(self.cfg["data"]["image_size"])
-        image = fit_channels(windowed[None].astype(np.float32), self.in_channels)
+        image = fit_channels(normalized[None].astype(np.float32), self.in_channels)
         image, _ = _resize_hw(image, None, size)
-        gray = (np.clip(image[0], 0, 1) * 255.0).astype(np.uint8)
+        vis = image[0]
+        if self.window is None:  # z-scored MRI: stretch to the slice's own range
+            vis = (vis - vis.min()) / max(float(vis.max() - vis.min()), 1e-6)
+        gray = (np.clip(vis, 0, 1) * 255.0).astype(np.uint8)
         return torch.from_numpy(image.copy()).float(), np.stack([gray] * 3, axis=-1)
 
     def predict_npz(self, path: Path) -> dict[str, Any]:
-        """A slice written by scripts/prepare_volumes.py (already windowed)."""
+        """A slice written by scripts/prepare_volumes.py (already normalized)."""
         image, mask = load_npz_slice(path)
         tensor, rgb = self._ct_tensor(image[0])
         if mask is not None:
@@ -212,7 +220,7 @@ class SegmentationService:
         return result
 
     def predict_nifti(self, path: Path, slice_index: int | None = None) -> dict[str, Any]:
-        """A whole CT volume. Without ``slice_index`` the model scans every axial
+        """A whole CT/MRI volume. Without ``slice_index`` the model scans every axial
         slice and returns the one with the most finding pixels."""
         volume = load_nifti_canonical(path)
         depth = volume.shape[-1]
@@ -220,11 +228,12 @@ class SegmentationService:
             raise ValueError(f"slice_index {slice_index} out of range 0..{depth - 1}")
 
         def prep(k: int) -> tuple[torch.Tensor, np.ndarray]:
-            return self._ct_tensor(ct_window(axial_slice(volume, k), self.ct_window))
+            return self._ct_tensor(self._normalize(axial_slice(volume, k)))
 
         scanned = slice_index is None
         if scanned:
-            findings = self.organ.finding_class_ids()
+            # Anatomy-only organs (heart) have no finding class: pick the largest outline.
+            findings = self.organ.finding_class_ids() or list(range(1, self.organ.num_classes))
             best_k, best_n = depth // 2, -1
             for start in range(0, depth, 32):
                 ks = range(start, min(start + 32, depth))
@@ -238,11 +247,11 @@ class SegmentationService:
         tensor, rgb = prep(slice_index)
         pred = self.predict_array(tensor)
         result = self._pack_result(rgb, pred, None, source=str(path))
-        result["source_format"] = "NIfTI CT volume"
+        result["source_format"] = f"NIfTI {self.organ.modality} volume"
         result["metadata"] = {
             "slice_index": str(slice_index),
             "num_slices": str(depth),
-            "slice_selection": "auto (largest finding)" if scanned else "requested",
+            "slice_selection": "auto (largest region)" if scanned else "requested",
             "volume_shape": " x ".join(str(d) for d in volume.shape),
         }
         return result
